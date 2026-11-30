@@ -115,6 +115,7 @@ trait LifecycleTrait
 				`material` VARCHAR( 64 ) NOT NULL,
 				`pattern` VARCHAR( 64 ) NOT NULL,
 				`size` VARCHAR( 64 ) NOT NULL,
+				`return_policy_label` VARCHAR( 50 ) NOT NULL DEFAULT "",
 				`id_shop` INT(11) UNSIGNED NOT NULL,
 		  	INDEX (`id_gcategory`, `id_shop`)
 		  	) ENGINE = ' . _MYSQL_ENGINE_ . ' CHARACTER SET utf8 COLLATE utf8_general_ci;');
@@ -196,8 +197,9 @@ trait LifecycleTrait
                         $str[$lang['id_lang']] = $this->l('Google Category Example > Google Sub-Category Example');
                     }
 
+                    // No availability override: it would be inherited by every
+                    // category and hide the stock computed by PrestaShop.
                     $condition = 'new';
-                    $availability = 'in stock';
                 }
 
                 // Add category mapping
@@ -205,10 +207,14 @@ trait LifecycleTrait
             }
         }
 
-        // Initialize language-currency pairs
+        // Initialize language-currency pairs. There is no context currency
+        // when the module is installed from the command line.
+        $id_currency = isset($this->context->currency->id) && $this->context->currency->id
+            ? (int) $this->context->currency->id
+            : (int) Configuration::get('PS_CURRENCY_DEFAULT', null, null, (int) $id_shop);
         foreach ($languages as $lang) {
             if (!count(GLangAndCurrency::getLangCurrencies($lang['id_lang'], $id_shop))) {
-                GLangAndCurrency::add($lang['id_lang'], $this->context->currency->id, 1, $id_shop);
+                GLangAndCurrency::add($lang['id_lang'], $id_currency, 1, $id_shop);
             }
         }
 
@@ -338,7 +344,7 @@ trait LifecycleTrait
         ');
 
         foreach ($categories as $category) {
-            Db::getInstance()->insert('gshoppingflux', [
+            $values = [
                 'id_gcategory' => (int) $category['id_gcategory'],
                 'export' => (int) $category['export'],
                 'condition' => $category['condition'],
@@ -350,9 +356,16 @@ trait LifecycleTrait
                 'pattern' => $category['pattern'],
                 'size' => $category['size'],
                 'id_shop' => $new_shop_id,
-            ]);
+            ];
+            // Column added in 1.10.0, absent until upgrade-1.10.0.php has run
+            if (isset($category['return_policy_label'])) {
+                $values['return_policy_label'] = $category['return_policy_label'];
+            }
+            Db::getInstance()->insert('gshoppingflux', $values);
 
-            $new_gcategory_id = Db::getInstance()->Insert_ID();
+            // The mapping is keyed by the PrestaShop category ID, shared by
+            // both shops (the table has no auto-increment ID).
+            $new_gcategory_id = (int) $category['id_gcategory'];
 
             // Copy language translations
             $translations = Db::getInstance()->executeS('

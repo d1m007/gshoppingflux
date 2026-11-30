@@ -8,3 +8,6 @@
 # PHPUnit's own cache file
 /gshoppingflux/.phpunit.result.cache
 /gshoppingflux/.phpunit.cache/
+
+# Feeds generated into the module directory when it runs from this checkout
+/gshoppingflux/export/*.xml

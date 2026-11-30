@@ -131,10 +131,7 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_78c13fd11da8afedfa6b076faa147
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_0b24c1cd3f4dbb4207dfbe04236f4709'] = 'Export der Abmessungen jedes Produkts zulassen, sofern sie in den Produktdetails angegeben sind';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_4631829437f345cab2da5358ddab9758'] = 'Produkte ohne Marke exportieren';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7624d885926a49bf19814131cca22148'] = 'Export von Produkten ohne Marke (Hersteller) zulassen';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5289849ac5630fa867d94a3620c50f29'] = 'Tag <identifier_exists> auf FALSE setzen';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_ccee9fce966efd47dafc4bac5763e898'] = 'Wenn Ihr Produkt neu ist (angegeben über das Attribut Zustand) und weder GTIN und Marke noch MPN und Marke besitzt.';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5a3fa5bb3a456f9388c96b09c3ca8386'] = 'identifier_exists: Definition';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_de4a309a0d33b4c4525a797178fc221c'] = 'Nicht verfügbare Produkte exportieren (Produkte ohne Lagerbestand)';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_aea85c68958897b16f69a15fb4efeee1'] = 'Produktmenge exportieren';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_f041d2b1675750922a609743c2091963'] = 'Hinweis "Im Angebot" exportieren';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c2f295eb49abe9471f1d1fde92a63c44'] = 'Dateien im Stammverzeichnis der Website erstellen';
@@ -230,3 +227,16 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_ec136b444eede3bc85639fac0dd06
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_8be951da290dcf198a8716d3e3d69b63'] = 'ISBN als GTIN verwenden';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2d3a07311a98e4fd5bcc320631e46ad9'] = 'Als <g:custom_label_N> exportierter Wert, um Gebote und Berichte Ihrer Shopping-Kampagnen zu organisieren (max. 100 Zeichen).';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_44fdec47036f482b68b748f9d786801b'] = 'Tage';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7f79fc19c81cc7888bf51e625d5e19ff'] = 'Tag <identifier_exists> auf "no" setzen';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2ac6b341f51d7957f217ff9b28dd9787'] = 'Exportiert <g:identifier_exists>no</g:identifier_exists> für Produkte, die weder eine GTIN noch eine Marke zusammen mit einer MPN haben.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_b230e52fdbc722862e2a357c27e67ed5'] = 'Nicht vorrätige Produkte exportieren';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c4dcb777a2aaf1bc95a7ecc9282fda24'] = 'Erlaubt den Export von Produkten ohne Lagerbestand (einschließlich der weiterhin bestellbaren, die als preorder/backorder exportiert werden).';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_a1c39ba0b85886b8159cc8864c804937'] = 'Nicht bestellbare Produkte exportieren';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5edfb76069514917ccb101fc80163cc0'] = 'Erlaubt den Export von Produkten, deren Option "Bestellbar" deaktiviert ist, unabhängig vom Lagerbestand. Sie werden als nicht vorrätig (out of stock) exportiert.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2f971b40d653fdc222a3ab9f3d8bce2d'] = 'Produkte mit preorder/backorder ohne Verfügbarkeitsdatum ausschließen';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_aa23b6731af91d01e579912ed4f6eae1'] = 'Nicht vorrätige, aber weiterhin bestellbare Produkte werden aus dem Feed genommen, solange sie kein zukünftiges "Verfügbarkeitsdatum" haben, da Google eines für preorder und backorder verlangt. Ihre PrestaShop-Einstellungen bleiben unverändert: Sie kommen wieder in den Feed, sobald sie vorrätig sind oder ein Datum erhalten.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_8893190fcd82acc46b9af293a0a047a9'] = 'Automatisch: preorder mit zukünftigem Verfügbarkeitsdatum, sonst backorder';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_dd8f89c2d3cb5b1940152a13a5132688'] = 'Transitzeiten der Versanddienstleister';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_72d7c10e96dbde0c2b274e2066fb6c58'] = 'Wird von "Versandkosten für mehrere Länder generieren" verwendet: Die Transitzeit des für jedes Land gewählten Versanddienstleisters wird als <g:min_transit_time>/<g:max_transit_time> in seinem <g:shipping> exportiert. Werktage, als "min-max" (z. B. 1-3) oder als einzelne Zahl. Leer lassen, um es nicht zu verwenden.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5eefbe3581574e537448c00d0d488a38'] = 'Wird als <g:return_policy_label> für die Produkte dieser Kategorie und ihrer Unterkategorien exportiert, passend zu einer Rückgaberichtlinie Ihres Merchant Center-Kontos. Hat Vorrang vor dem "Label für Rückgabebedingungen" der zusätzlichen Google-Attribute. Leer lassen, um es von der übergeordneten Kategorie zu übernehmen.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5e59cd5dfc4cb1ba88f0eef92c66a928'] = 'Die Stammkategorie "%1$s" erzwingt die Verfügbarkeit "%2$s", die jede Kategorie ohne eigenen Wert erbt: Alle Produkte werden unabhängig vom Lagerbestand als "%2$s" exportiert. Bearbeiten Sie diese Kategorie in der Liste unten und leeren Sie ihre "Verfügbarkeit der Produkte", um die Verfügbarkeit jedes Produkts zu exportieren.';

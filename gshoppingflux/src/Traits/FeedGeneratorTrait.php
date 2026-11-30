@@ -2,12 +2,14 @@
 
 namespace GShoppingFlux\Traits;
 
+use Address;
 use Carrier;
 use Category;
 use Configuration;
 use Country;
 use Currency;
 use Db;
+use Exception;
 use GShoppingFlux\ArrayHelper;
 use GShoppingFlux\GCategories;
 use GShoppingFlux\GLangAndCurrency;
@@ -22,6 +24,7 @@ use StockAvailable;
 use Supplier;
 use Tax;
 use Tools;
+use Validate;
 
 /**
  * GShoppingFlux feed generation engine: builds the standard and local
@@ -288,8 +291,9 @@ trait FeedGeneratorTrait
             $material = $cat['material'];
             $pattern = $cat['pattern'];
             $size = $cat['size'];
+            $return_policy_label = isset($cat['return_policy_label']) ? $cat['return_policy_label'] : '';
 
-            while ((empty($gcategory) || empty($condition) || empty($availability) || empty($gender) || empty($age_group) || empty($color) || empty($material) || empty($pattern) || empty($size)) && $parent_id >= $root->id_category) {
+            while ((empty($gcategory) || empty($condition) || empty($availability) || empty($gender) || empty($age_group) || empty($color) || empty($material) || empty($pattern) || empty($size) || $return_policy_label === '') && $parent_id >= $root->id_category) {
                 $parentsql = $sql . ' AND k.id_category = ' . $parent_id . ';';
                 $parentret = Db::getInstance()->executeS($parentsql);
 
@@ -326,6 +330,9 @@ trait FeedGeneratorTrait
                     if (empty($size)) {
                         $size = $parentcat['size'];
                     }
+                    if ($return_policy_label === '' && isset($parentcat['return_policy_label'])) {
+                        $return_policy_label = $parentcat['return_policy_label'];
+                    }
                 }
             }
 
@@ -351,6 +358,7 @@ trait FeedGeneratorTrait
             $this->categories_values[$cat['id_category']]['gcat_material'] = explode(';', $material);
             $this->categories_values[$cat['id_category']]['gcat_pattern'] = explode(';', $pattern);
             $this->categories_values[$cat['id_category']]['gcat_size'] = explode(';', $size);
+            $this->categories_values[$cat['id_category']]['gcat_return_policy_label'] = (string) $return_policy_label;
         }
     }
     /**
@@ -519,16 +527,21 @@ trait FeedGeneratorTrait
         $xml .= '<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">' . "\n\n";
         $xml .= '<channel>' . "\n";
         // Shop name
-        $xml .= '<title><![CDATA[' . $this->shop->name . ']]></title>' . "\n";
+        $xml .= '<title><![CDATA[' . $this->cdataSafe($this->shop->name) . ']]></title>' . "\n";
         // Shop description
-        $xml .= '<description><![CDATA[' . $this->getShopDescription($id_lang, $id_shop) . ']]></description>' . "\n";
-        $xml .= '<link href="' . htmlspecialchars($this->uri, self::REPLACE_FLAGS, self::CHARSET, false) . '" rel="alternate" type="text/html"/>' . "\n";
+        $xml .= '<description><![CDATA[' . $this->cdataSafe($this->getShopDescription($id_lang, $id_shop)) . ']]></description>' . "\n";
+        // Header links and logo are those of the exported shop, not of the
+        // shop the current (back office or CRON) request started in.
+        $shop_url = $this->getShopDomainUrl();
+        $shop_url = $shop_url !== '' ? $shop_url . $this->shop->physical_uri . $this->shop->virtual_uri : $this->uri;
+        $logo = Configuration::get('PS_LOGO', null, (int) $this->shop->id_shop_group, (int) $id_shop);
+        $xml .= '<link href="' . htmlspecialchars($shop_url, self::REPLACE_FLAGS, self::CHARSET, false) . '" rel="alternate" type="text/html"/>' . "\n";
         $xml .= '<image>' . "\n";
-        $xml .= '<url>' . htmlspecialchars($this->context->link->getMediaLink(_PS_IMG_ . Configuration::get('PS_LOGO')), self::REPLACE_FLAGS, self::CHARSET, false) . '</url>' . "\n";
-        $xml .= '<link>' . htmlspecialchars($this->uri, self::REPLACE_FLAGS, self::CHARSET, false) . '</link>' . "\n";
+        $xml .= '<url>' . htmlspecialchars($this->rebaseMediaUrl($this->context->link->getMediaLink(_PS_IMG_ . $logo)), self::REPLACE_FLAGS, self::CHARSET, false) . '</url>' . "\n";
+        $xml .= '<link>' . htmlspecialchars($shop_url, self::REPLACE_FLAGS, self::CHARSET, false) . '</link>' . "\n";
         $xml .= '</image>' . "\n";
-        $xml .= '<modified>' . date('Y-m-d') . ' T01:01:01Z</modified>' . "\n";
-        $xml .= '<author>' . "\n" . '<name>' . htmlspecialchars(Configuration::get('PS_SHOP_NAME'), self::REPLACE_FLAGS, self::CHARSET, false) . '</name>' . "\n" . '</author>' . "\n\n";
+        $xml .= '<modified>' . gmdate('Y-m-d\TH:i:s\Z') . '</modified>' . "\n";
+        $xml .= '<author>' . "\n" . '<name>' . htmlspecialchars((string) Configuration::get('PS_SHOP_NAME', null, (int) $this->shop->id_shop_group, (int) $id_shop), self::REPLACE_FLAGS, self::CHARSET, false) . '</name>' . "\n" . '</author>' . "\n\n";
 
         return $xml;
     }
@@ -536,6 +549,7 @@ trait FeedGeneratorTrait
     private function generateFile($lang, $id_curr, $id_shop, $local_inventory = false)
     {
         $this->carriersByZoneCache = [];
+        $this->carriersCache = [];
         $this->categoryNamesCache = [];
 
         $id_lang = (int) $lang['id_lang'];
@@ -715,33 +729,17 @@ trait FeedGeneratorTrait
     private function buildAvailabilityXml($product, Product $p, $with_availability_date = false)
     {
         $xml = '';
+        $category_override = !empty($this->categories_values[$product['category_default']]['gcat_avail']);
 
-        if (empty($this->categories_values[$product['category_default']]['gcat_avail'])) {
-            if ($this->module_conf['quantity'] == 1 && $this->ps_stock_management) {
-                $xml .= '<g:quantity>' . $product['quantity'] . '</g:quantity>' . "\n";
-            }
-            if ($this->ps_stock_management) {
-                if ($product['quantity'] > 0 && $product['available_for_order']) {
-                    $availability = 'in stock';
-                } elseif ($p->isAvailableWhenOutOfStock((int) $p->out_of_stock) && $product['available_for_order']) {
-                    $availability = $this->getOutOfStockAvailability();
-                } else {
-                    $availability = 'out of stock';
-                }
-            } else {
-                $availability = $product['available_for_order'] ? 'in stock' : 'out of stock';
-            }
-        } else {
-            if ($this->module_conf['quantity'] == 1 && $product['quantity'] > 0 && $this->ps_stock_management) {
-                $xml .= '<g:quantity>' . $product['quantity'] . '</g:quantity>' . "\n";
-            }
-            $availability = $this->categories_values[$product['category_default']]['gcat_avail'];
+        if ($this->module_conf['quantity'] == 1 && $this->ps_stock_management && (!$category_override || $product['quantity'] > 0)) {
+            $xml .= '<g:quantity>' . $product['quantity'] . '</g:quantity>' . "\n";
         }
+        $availability = $this->getProductAvailability($product, $p);
         $xml .= '<g:availability>' . $availability . '</g:availability>' . "\n";
 
         // Google asks for an availability_date with preorder/backorder
         if ($with_availability_date && !empty($this->module_conf['availability_date']) && in_array($availability, ['preorder', 'backorder'], true)) {
-            $availability_date = $this->formatAvailabilityDate(isset($product['available_date']) ? $product['available_date'] : '', time());
+            $availability_date = $this->getFutureAvailabilityDate($product);
             if ($availability_date !== '') {
                 $xml .= '<g:availability_date>' . $availability_date . '</g:availability_date>' . "\n";
             }
@@ -751,12 +749,90 @@ trait FeedGeneratorTrait
     }
 
     /**
-     * <g:availability> value for an out-of-stock product that can still be
-     * ordered: "preorder" (historical behavior, the default) or "backorder".
+     * <g:availability> value of a product (or combination): the mapped
+     * category's availability override when set, otherwise derived from
+     * PrestaShop's stock and "available for order" settings.
+     *
+     * @param array $product Product data (quantity, available_for_order, available_date, category_default)
+     * @param Product $p Product object
+     * @return string
      */
-    private function getOutOfStockAvailability()
+    private function getProductAvailability(array $product, Product $p)
     {
-        return (isset($this->module_conf['oos_availability']) && $this->module_conf['oos_availability'] === 'backorder') ? 'backorder' : 'preorder';
+        if (!empty($this->categories_values[$product['category_default']]['gcat_avail'])) {
+            return $this->categories_values[$product['category_default']]['gcat_avail'];
+        }
+        if (!$this->ps_stock_management) {
+            return $product['available_for_order'] ? 'in stock' : 'out of stock';
+        }
+        if ($product['quantity'] > 0 && $product['available_for_order']) {
+            return 'in stock';
+        }
+        if ($product['available_for_order'] && $p->isAvailableWhenOutOfStock((int) $p->out_of_stock)) {
+            return $this->getOutOfStockAvailability($product);
+        }
+
+        return 'out of stock';
+    }
+
+    /**
+     * <g:availability> value for an out-of-stock product that can still be
+     * ordered: "preorder" (historical behavior, the default), "backorder",
+     * or "auto": "preorder" for a product with a future availability date
+     * (not released yet), "backorder" otherwise (being restocked).
+     *
+     * @param array $product Product data (available_date)
+     * @return string
+     */
+    private function getOutOfStockAvailability(array $product = [])
+    {
+        $mode = isset($this->module_conf['oos_availability']) ? $this->module_conf['oos_availability'] : 'preorder';
+        if ($mode === 'auto') {
+            return $this->getFutureAvailabilityDate($product) !== '' ? 'preorder' : 'backorder';
+        }
+
+        return $mode === 'backorder' ? 'backorder' : 'preorder';
+    }
+
+    /**
+     * The product (or combination) availability date formatted for Google,
+     * or '' when it is unset or already past.
+     *
+     * @param array $product
+     * @return string
+     */
+    private function getFutureAvailabilityDate(array $product)
+    {
+        return $this->formatAvailabilityDate(isset($product['available_date']) ? $product['available_date'] : '', time());
+    }
+
+    /**
+     * Whether the export filters leave a product (or combination) out of
+     * the standard feed.
+     *
+     * @param array $product Product data (quantity, available_for_order, available_date, category_default)
+     * @param Product $p Product object
+     * @return bool
+     */
+    private function isExcludedByAvailability(array $product, Product $p)
+    {
+        // "Export out of stock products"
+        if (empty($this->module_conf['export_nap']) && $product['quantity'] < 1) {
+            return true;
+        }
+        // "Export products not available for order"
+        if (empty($this->module_conf['export_not_orderable']) && empty($product['available_for_order'])) {
+            return true;
+        }
+        // "Exclude preorder/backorder products without availability date"
+        if (!empty($this->module_conf['exclude_oos_without_date'])
+            && in_array($this->getProductAvailability($product, $p), ['preorder', 'backorder'], true)
+            && $this->getFutureAvailabilityDate($product) === ''
+        ) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -908,17 +984,17 @@ trait FeedGeneratorTrait
             $product['quantity'] = StockAvailable::getQuantityAvailableByProduct($product['id_product'], $combination, $id_shop);
         }
 
-        // Exclude non-available products
-        if ($this->module_conf['export_nap'] === 0 && ($product['quantity'] < 1 || $product['available_for_order'] == 0)) {
+        // Exclude out of stock / not orderable products, as configured
+        if ($this->isExcludedByAvailability($product, $p)) {
             ++$this->nb_not_exported_products;
 
-            return;
+            return '';
         }
 
         // Check minimum product price
         $price = Product::getPriceStatic((int) $product['id_product'], true);
         if ((float) $this->module_conf['export_min_price'] > 0 && (float) $this->module_conf['export_min_price'] > (float) $price) {
-            return;
+            return '';
         }
 
         $cat_link_rew = Category::getLinkRewrite($product['id_gcategory'], $id_lang);
@@ -944,17 +1020,16 @@ trait FeedGeneratorTrait
 
         // Append Brand if configured
         if (!empty($product['id_manufacturer']) && $this->module_conf['title'] == 'name+attributes+brand') {
-            $title_crop .= ' - ' . htmlspecialchars(Manufacturer::getNameById((int) $product['id_manufacturer']), self::REPLACE_FLAGS, self::CHARSET, false);
-	    }
+            // The title is written in a CDATA section: no HTML entity encoding here
+            $title_crop .= ' - ' . Manufacturer::getNameById((int) $product['id_manufacturer']);
+        }
 
         $title_crop = $this->truncateAtWordBoundary($title_crop, $title_limit);
         $short_title_crop = $this->truncateAtWordBoundary($short_title_crop, $short_title_limit);
 
-        // Description type
+        // Description type (the short description when the setting is missing or invalid)
         if ($this->module_conf['description'] == 'long') {
             $description_crop = $product['description'];
-        } elseif ($this->module_conf['description'] == 'short') {
-            $description_crop = $product['description_short'];
         } elseif ($this->module_conf['description'] == 'short+long') {
             $description_crop = '';
             if (!empty($product['description_short'])) {
@@ -965,6 +1040,8 @@ trait FeedGeneratorTrait
             }
         } elseif ($this->module_conf['description'] == 'meta') {
             $description_crop = $product['meta_description'];
+        } else {
+            $description_crop = $product['description_short'];
         }
 
         $description_crop = $this->rip_tags($description_crop);
@@ -995,24 +1072,17 @@ trait FeedGeneratorTrait
                 ++$indexTabLang;
             }
         }
-        $nbimages = 0;
         $image_type = $this->module_conf['img_type'];
 
         if ($image_type == '') {
             $image_type = 'large_default';
         }
-        $cover_key = array_search('1', ArrayHelper::getColumn($images, 'cover'));
-        foreach ($images as $im_key => $im) {
-            $image = $this->context->link->getImageLink($product['link_rewrite'], $product['id_product'] . '-' . $im['id_image'], $image_type);
-            $image = preg_replace('*http:///*', $this->uri, $image);
-            if ($im['cover'] == 1 || ($cover_key === false && $im_key == 0)) {
-                $xml_googleshopping .= '<g:image_link><![CDATA[' . $image . ']]></g:image_link>' . "\n";
+        foreach ($this->sortImagesForFeed($images) as $position => $im) {
+            $image = $this->getShopImageLink($product['link_rewrite'], $product['id_product'] . '-' . $im['id_image'], $image_type);
+            if ($position === 0) {
+                $xml_googleshopping .= '<g:image_link><![CDATA[' . $this->cdataSafe($image) . ']]></g:image_link>' . "\n";
             } else {
-                $xml_googleshopping .= '<g:additional_image_link><![CDATA[' . $image . ']]></g:additional_image_link>' . "\n";
-            }
-            // max images by product
-            if (++$nbimages == self::MAX_PRODUCT_IMAGES) {
-                break;
+                $xml_googleshopping .= '<g:additional_image_link><![CDATA[' . $this->cdataSafe($image) . ']]></g:additional_image_link>' . "\n";
             }
         }
 
@@ -1051,45 +1121,12 @@ trait FeedGeneratorTrait
         // Price(s)
         $xml_googleshopping .= $this->buildPriceXml($product, $p, $currency, $combination);
 
-        $identifier_exists = 0;
-        // GTIN (EAN, UPC, JAN, ISBN)
-        if (!empty($product['ean13'])) {
-            $xml_googleshopping .= '<g:gtin><![CDATA[' . $this->cdataSafe($product['ean13']) . ']]></g:gtin>' . "\n";
-            ++$identifier_exists;
-        } elseif (!empty($product['upc'])) {
-            $xml_googleshopping .= '<g:gtin><![CDATA[' . $this->cdataSafe($product['upc']) . ']]></g:gtin>' . "\n";
-            ++$identifier_exists;
-        } elseif (!empty($this->module_conf['gtin_isbn']) && ($isbn = $this->normalizeIsbn(isset($product['isbn']) ? $product['isbn'] : '')) !== '') {
-            $xml_googleshopping .= '<g:gtin><![CDATA[' . $isbn . ']]></g:gtin>' . "\n";
-            ++$identifier_exists;
-        }
-
-        // Brand
-        if ($this->module_conf['no_brand'] != 0 && !empty($product['id_manufacturer'])) {
-            $xml_googleshopping .= '<g:brand><![CDATA[' . htmlspecialchars(Manufacturer::getNameById((int) $product['id_manufacturer']), self::REPLACE_FLAGS, self::CHARSET, false) . ']]></g:brand>' . "\n";
-            ++$identifier_exists;
-        }
-
-        // MPN
-        if (empty($product['supplier_reference'])) {
+        // Unique product identifiers: gtin, brand, mpn and identifier_exists
+        if (empty($product['supplier_reference']) && $this->module_conf['mpn_type'] == 'supplier_reference') {
             $product['supplier_reference'] = ProductSupplier::getProductSupplierReference($product['id_product'], 0, $product['id_supplier']);
         }
-
-        if ($this->module_conf['mpn_type'] == 'reference' && !empty($product['reference'])) {
-            $xml_googleshopping .= '<g:mpn><![CDATA[' . $this->cdataSafe($product['reference']) . ']]></g:mpn>' . "\n";
-            ++$identifier_exists;
-        } elseif ($this->module_conf['mpn_type'] == 'supplier_reference' && !empty($product['supplier_reference'])) {
-            $xml_googleshopping .= '<g:mpn><![CDATA[' . $this->cdataSafe($product['supplier_reference']) . ']]></g:mpn>' . "\n";
-            ++$identifier_exists;
-        } elseif ($this->module_conf['mpn_type'] == 'mpn' && !empty($product['mpn'])) {
-            $xml_googleshopping .= '<g:mpn><![CDATA[' . $this->cdataSafe($product['mpn']) . ']]></g:mpn>' . "\n";
-            ++$identifier_exists;
-        }
-
-        // Tag "identifier_exists"
-        if ($this->module_conf['id_exists_tag'] && $identifier_exists < 2) {
-            $xml_googleshopping .= '<g:identifier_exists>FALSE</g:identifier_exists>' . "\n";
-        }
+        $brand = !empty($product['id_manufacturer']) ? (string) Manufacturer::getNameById((int) $product['id_manufacturer']) : '';
+        $xml_googleshopping .= $this->buildIdentifiersXml($product, $brand);
 
         // Product gender and age_group attributes association
         $product_features = $this->getProductFeatures($product['id_product'], $id_lang, $id_shop);
@@ -1191,110 +1228,8 @@ trait FeedGeneratorTrait
             $xml_googleshopping .= "\t" . '<g:service>Standard</g:service>' . "\n";
             $xml_googleshopping .= "\t" . '<g:price>' . Tools::convertPriceFull($this->module_conf['shipping_price'], null, $currency) . ' ' . $currency->iso_code . '</g:price>' . "\n";
             $xml_googleshopping .= '</g:shipping>' . "\n";
-        } elseif ($this->module_conf['shipping_mode'] == 'full' && count($this->module_conf['shipping_countries[]'])) {
-            $countries = [];
-            if (in_array('all', $this->module_conf['shipping_countries[]'])) {
-                $countries = Country::getCountries($this->context->language->id, true);
-            } else {
-                foreach ($this->module_conf['shipping_countries[]'] as $id_country) {
-                    $countries[] = (new Country((int) $id_country))->getFields();
-                }
-            }
-
-            // optimize performance by grouping by zone
-            $zones = [];
-            foreach ($countries as $country) {
-                $zones[$country['id_zone']][] = $country;
-            }
-            unset($countries);
-
-            $shipping_free_price = $this->free_shipping['PS_SHIPPING_FREE_PRICE'];
-            $shipping_free_weight = isset($this->free_shipping['PS_SHIPPING_FREE_WEIGHT']) ? $this->free_shipping['PS_SHIPPING_FREE_WEIGHT'] : 0;
-
-            foreach ($zones as $id_zone => $countries) {
-                // The carrier list for a given zone is the same for every
-                // product in this run; only the per-product filtering below
-                // (size/weight, excluded carriers) actually varies.
-                if (!array_key_exists($id_zone, $this->carriersByZoneCache)) {
-                    $this->carriersByZoneCache[$id_zone] = Carrier::getCarriers($this->context->language->id, true, false, $id_zone, null, 5);
-                }
-                $carriers = $this->carriersByZoneCache[$id_zone];
-                $carriers_excluded = $this->module_conf['carriers_excluded[]'];
-                $carriers_product = $p->getCarriers();
-
-                if (!empty($carriers_product)) {
-                    foreach ($carriers as $index => $carrier) {
-                        if (!in_array($carrier['id_carrier'], ArrayHelper::getColumn($carriers_product, 'id_carrier'))) {
-                            unset($carriers[$index]);
-                        }
-                    }
-                }
-
-                if (!empty($carriers_excluded) && !in_array('no', $carriers_excluded)) {
-                    $carriers = array_filter($carriers, function ($carrier) use ($carriers_excluded) {
-                        return !in_array($carrier['id_carrier'], $carriers_excluded);
-                    });
-                }
-                foreach ($carriers as $index => $carrier) {
-                    $carrier = is_object($carrier) ? $carrier : new Carrier($carrier['id_carrier']);
-                    $carrier_tax = Tax::getCarrierTaxRate((int) $carrier->id);
-                    $shipping = (float) 0;
-
-                    if ($carrier->max_width > 0 || $carrier->max_height > 0 || $carrier->max_depth > 0 || $carrier->max_weight > 0) {
-                        $carrierSizes = [(int) $carrier->max_width, (int) $carrier->max_height, (int) $carrier->max_depth];
-                        $productSizes = [(int) $product['width'], (int) $product['height'], (int) $product['depth']];
-                        rsort($carrierSizes, SORT_NUMERIC);
-                        rsort($productSizes, SORT_NUMERIC);
-                        if (($carrierSizes[0] > 0 && $carrierSizes[0] < $productSizes[0])
-                            || ($carrierSizes[1] > 0 && $carrierSizes[1] < $productSizes[1])
-                            || ($carrierSizes[2] > 0 && $carrierSizes[2] < $productSizes[2])
-                        ) {
-                            unset($carriers[$index]);
-                            break;
-                        }
-                        if ($carrier->max_weight > 0 && $carrier->max_weight < $product['weight']) {
-                            unset($carriers[$index]);
-                            break;
-                        }
-                    }
-                    if (
-                        !(((float) $shipping_free_price > 0) && ($product['price'] >= (float) $shipping_free_price))
-                        && !(((float) $shipping_free_weight > 0) && ($product['weight'] >= (float) $shipping_free_weight))
-                    ) {
-                        if (isset($this->ps_shipping_handling) && $carrier->shipping_handling) {
-                            $shipping = (float) $this->ps_shipping_handling;
-                        }
-                        if ($carrier->getShippingMethod() == Carrier::SHIPPING_METHOD_WEIGHT) {
-                            $shipping += $carrier->getDeliveryPriceByWeight($product['weight'], $id_zone);
-                        } else {
-                            $shipping += $carrier->getDeliveryPriceByPrice($product['price'], $id_zone);
-                        }
-                        $shipping += $p->additional_shipping_cost;
-
-                        $shipping *= 1 + ($carrier_tax / 100);
-                    }
-
-                    $carriers[$index]['price'] = $shipping;
-                }
-
-                if (!empty($carriers)) {
-                    $shipping = array_reduce($carriers, function ($a, $b) {
-                        if ($a === null) {
-                            return $b;
-                        } else {
-                            return ($a['price'] > $b['price']) ? $b : $a;
-                        }
-                    });
-
-                    foreach ($countries as $country) {
-                        $xml_googleshopping .= '<g:shipping>' . "\n";
-                        $xml_googleshopping .= "\t" . '<g:country>' . $country['iso_code'] . '</g:country>' . "\n";
-                        $xml_googleshopping .= "\t" . '<g:service>' . $shipping['delay'] . '</g:service>' . "\n";
-                        $xml_googleshopping .= "\t" . '<g:price>' . Tools::convertPriceFull($shipping['price'], null, $currency) . ' ' . $currency->iso_code . '</g:price>' . "\n";
-                        $xml_googleshopping .= '</g:shipping>' . "\n";
-                    }
-                }
-            }
+        } elseif ($this->module_conf['shipping_mode'] == 'full' && !empty($this->module_conf['shipping_countries[]'])) {
+            $xml_googleshopping .= $this->buildFullShippingXml($product, $p, $currency, $id_shop, $id_lang, $combination);
         }
 
         // Shipping weight
@@ -1318,6 +1253,554 @@ trait FeedGeneratorTrait
         ++$this->nb_total_products;
 
         return $xml_googleshopping;
+    }
+
+    /**
+     * Build the <g:shipping> entries of the "Generate shipping costs in
+     * several countries" mode: for every selected country, the cheapest
+     * carrier that can actually deliver this product there, with its
+     * price taxed for that country.
+     *
+     * Carrier, country, configuration and tax lookups run in the context of
+     * the exported shop (restored afterwards), not in the context of the
+     * back office or CRON request.
+     *
+     * @param array $product Product data, as completed by getItemXML()
+     * @param Product $p Product object
+     * @param Currency $currency Currency of the feed
+     * @param int $id_shop Exported shop
+     * @param int $id_lang Language of the feed
+     * @param int|bool $combination Product attribute combination ID (false if simple product)
+     * @return string
+     */
+    private function buildFullShippingXml(array $product, Product $p, Currency $currency, $id_shop, $id_lang, $combination = false)
+    {
+        $previous_shop = $this->context->shop;
+        $previous_context = Shop::getContext();
+        $previous_id = $previous_context == Shop::CONTEXT_GROUP ? Shop::getContextShopGroupID() : Shop::getContextShopID();
+        $changed = $previous_context != Shop::CONTEXT_SHOP || (int) $previous_id !== (int) $id_shop;
+
+        if ($changed) {
+            Shop::setContext(Shop::CONTEXT_SHOP, (int) $id_shop);
+            $this->context->shop = $this->shop;
+        }
+
+        try {
+            $xml = $this->buildFullShippingXmlInShop($product, $p, $currency, (int) $id_shop, (int) $id_lang, $combination);
+        } catch (Exception $e) {
+            $this->restoreShopContext($changed, $previous_shop, $previous_context, $previous_id);
+            throw $e;
+        }
+        $this->restoreShopContext($changed, $previous_shop, $previous_context, $previous_id);
+
+        return $xml;
+    }
+
+    /**
+     * Put back the shop context changed by buildFullShippingXml().
+     */
+    private function restoreShopContext($changed, $previous_shop, $previous_context, $previous_id)
+    {
+        if (!$changed) {
+            return;
+        }
+        $this->context->shop = $previous_shop;
+        if ($previous_context === null) {
+            Shop::resetContext();
+        } else {
+            Shop::setContext($previous_context, $previous_id);
+        }
+    }
+
+    /**
+     * @see buildFullShippingXml()
+     */
+    private function buildFullShippingXmlInShop(array $product, Product $p, Currency $currency, $id_shop, $id_lang, $combination)
+    {
+        $id_shop_group = (int) $this->shop->id_shop_group;
+        $free_price = (float) Configuration::get('PS_SHIPPING_FREE_PRICE', null, $id_shop_group, $id_shop);
+        $free_weight = (float) Configuration::get('PS_SHIPPING_FREE_WEIGHT', null, $id_shop_group, $id_shop);
+        $handling = (float) Configuration::get('PS_SHIPPING_HANDLING', null, $id_shop_group, $id_shop);
+        $id_default_currency = (int) Configuration::get('PS_CURRENCY_DEFAULT', null, $id_shop_group, $id_shop);
+        $taxes_enabled = !Tax::excludeTaxeOption() && !empty($product['tax_included']);
+
+        // Product price as PrestaShop compares it to the free shipping
+        // threshold and to the "by price" ranges: tax included, in the shop
+        // default currency.
+        $order_total = (float) Product::getPriceStatic((int) $product['id_product'], true, $combination ? (int) $combination : null);
+        $product_costs = [
+            'weight' => (float) $product['weight'],
+            'width' => (float) $product['width'],
+            'height' => (float) $product['height'],
+            'depth' => (float) $product['depth'],
+            'order_total' => $order_total,
+            'additional_shipping_cost' => (float) $p->additional_shipping_cost,
+        ];
+
+        $excluded = isset($this->module_conf['carriers_excluded[]']) ? (array) $this->module_conf['carriers_excluded[]'] : [];
+        if (in_array('no', $excluded)) {
+            $excluded = [];
+        }
+        // An empty product carrier list means "every carrier", as in PrestaShop.
+        $allowed = ArrayHelper::getColumn((array) $p->getCarriers(), 'id_carrier');
+
+        $xml = '';
+        foreach ($this->getShippingCountriesByZone($id_lang) as $id_zone => $countries) {
+            if (!array_key_exists($id_zone, $this->carriersByZoneCache)) {
+                $this->carriersByZoneCache[$id_zone] = Carrier::getCarriers($id_lang, true, false, $id_zone, null, Carrier::ALL_CARRIERS);
+            }
+
+            $candidates = [];
+            foreach ($this->carriersByZoneCache[$id_zone] as $carrier_row) {
+                $id_carrier = (int) $carrier_row['id_carrier'];
+                if ((!empty($allowed) && !in_array($id_carrier, $allowed)) || in_array($id_carrier, $excluded)) {
+                    continue;
+                }
+                $carrier = $this->getCarrierInstance($id_carrier);
+                if ($carrier === null) {
+                    continue;
+                }
+                $cost = $this->getCarrierShippingCost(
+                    $this->getCarrierRules($carrier, $id_zone, $id_default_currency, $product_costs),
+                    $product_costs,
+                    $free_price,
+                    $free_weight,
+                    $handling
+                );
+                if ($cost !== null) {
+                    $candidates[] = [
+                        'carrier' => $carrier,
+                        'price' => $cost,
+                        'service' => (string) $carrier_row['delay'],
+                        'transit' => $this->getCarrierTransitTime((int) $carrier->id_reference),
+                    ];
+                }
+            }
+
+            // The net price is the same for the whole zone, but the carrier
+            // tax (and so the cheapest carrier) may differ for each country.
+            foreach ($countries as $country) {
+                $shipping = $this->selectCheapestShipping($candidates, $taxes_enabled ? $this->getCarrierTaxRates($candidates, (int) $country['id_country']) : []);
+                if ($shipping === null) {
+                    continue;
+                }
+                $price = Tools::convertPriceFull($shipping['price'], null, $currency);
+                $xml .= '<g:shipping>' . "\n";
+                $xml .= "\t" . '<g:country>' . $country['iso_code'] . '</g:country>' . "\n";
+                $xml .= "\t" . '<g:service><![CDATA[' . $this->cdataSafe($shipping['service']) . ']]></g:service>' . "\n";
+                $xml .= "\t" . '<g:price>' . number_format((float) $price, $this->getPriceDisplayPrecision(), '.', '') . ' ' . $currency->iso_code . '</g:price>' . "\n";
+                if ($shipping['transit'] !== null) {
+                    $xml .= "\t" . '<g:min_transit_time>' . $shipping['transit'][0] . '</g:min_transit_time>' . "\n";
+                    $xml .= "\t" . '<g:max_transit_time>' . $shipping['transit'][1] . '</g:max_transit_time>' . "\n";
+                }
+                $xml .= '</g:shipping>' . "\n";
+            }
+        }
+
+        return $xml;
+    }
+
+    /**
+     * Active countries of the exported shop selected in "Shipping countries",
+     * grouped by zone. Countries without a zone are skipped.
+     *
+     * @param int $id_lang
+     * @return array id_zone => list of country rows
+     */
+    private function getShippingCountriesByZone($id_lang)
+    {
+        $selected = (array) $this->module_conf['shipping_countries[]'];
+        $all = in_array('all', $selected);
+        $zones = [];
+        foreach (Country::getCountries((int) $id_lang, true) as $country) {
+            if ((int) $country['id_zone'] > 0 && ($all || in_array($country['id_country'], $selected))) {
+                $zones[(int) $country['id_zone']][] = $country;
+            }
+        }
+
+        return $zones;
+    }
+
+    /**
+     * @param int $id_carrier
+     * @return Carrier|null
+     */
+    private function getCarrierInstance($id_carrier)
+    {
+        if (!array_key_exists($id_carrier, $this->carriersCache)) {
+            $carrier = new Carrier((int) $id_carrier);
+            $this->carriersCache[$id_carrier] = Validate::isLoadedObject($carrier) ? $carrier : null;
+        }
+
+        return $this->carriersCache[$id_carrier];
+    }
+
+    /**
+     * Read from a carrier everything getCarrierShippingCost() needs for a
+     * product in a zone, through PrestaShop's own price/range methods.
+     *
+     * @param Carrier $carrier
+     * @param int $id_zone
+     * @param int $id_default_currency
+     * @param array $product_costs See buildFullShippingXmlInShop()
+     * @return array
+     */
+    private function getCarrierRules(Carrier $carrier, $id_zone, $id_default_currency, array $product_costs)
+    {
+        $rules = [
+            'max_width' => (float) $carrier->max_width,
+            'max_height' => (float) $carrier->max_height,
+            'max_depth' => (float) $carrier->max_depth,
+            'max_weight' => (float) $carrier->max_weight,
+            'is_free' => (bool) $carrier->is_free,
+            'shipping_handling' => (bool) $carrier->shipping_handling,
+            // A carrier module which doesn't use PrestaShop ranges computes
+            // its price from a real cart: it can't be priced here.
+            'external_without_ranges' => $carrier->shipping_external && !$carrier->need_range,
+            'in_range' => true,
+            'price' => null,
+        ];
+        if ($rules['is_free'] || $rules['external_without_ranges']) {
+            return $rules;
+        }
+
+        $method = $carrier->getShippingMethod();
+        if ($method == Carrier::SHIPPING_METHOD_FREE) {
+            $rules['is_free'] = true;
+        } elseif ($method == Carrier::SHIPPING_METHOD_WEIGHT) {
+            if ($carrier->range_behavior) {
+                $rules['in_range'] = (bool) Carrier::checkDeliveryPriceByWeight((int) $carrier->id, $product_costs['weight'], (int) $id_zone);
+            }
+            $rules['price'] = $carrier->getDeliveryPriceByWeight($product_costs['weight'], (int) $id_zone);
+        } elseif ($method == Carrier::SHIPPING_METHOD_PRICE) {
+            if ($carrier->range_behavior) {
+                $rules['in_range'] = (bool) Carrier::checkDeliveryPriceByPrice((int) $carrier->id, $product_costs['order_total'], (int) $id_zone, (int) $id_default_currency);
+            }
+            $rules['price'] = $carrier->getDeliveryPriceByPrice($product_costs['order_total'], (int) $id_zone, (int) $id_default_currency);
+        } else {
+            $rules['in_range'] = false;
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Shipping cost of one carrier for one product, tax excluded, in the
+     * shop default currency, the way PrestaShop computes it for a cart
+     * holding only this product.
+     *
+     * @param array $rules From getCarrierRules()
+     * @param array $product_costs See buildFullShippingXmlInShop()
+     * @param float $free_price "Free shipping starts at" amount (0 = none)
+     * @param float $free_weight "Free shipping starts at" weight (0 = none)
+     * @param float $handling Handling charges
+     * @return float|null null when the carrier can't deliver this product
+     *                    (too big, too heavy, out of range, no price); 0.0
+     *                    is a valid, free shipping
+     */
+    private function getCarrierShippingCost(array $rules, array $product_costs, $free_price, $free_weight, $handling)
+    {
+        // Same checks, axis by axis, as Carrier::getAvailableCarrierList()
+        foreach (['width', 'height', 'depth', 'weight'] as $dimension) {
+            if ($rules['max_' . $dimension] > 0 && $product_costs[$dimension] > $rules['max_' . $dimension]) {
+                return null;
+            }
+        }
+        if ($rules['external_without_ranges']) {
+            return null;
+        }
+        if ($rules['is_free']) {
+            return 0.0;
+        }
+        if (!$rules['in_range'] || !$this->isValidShippingPrice($rules['price'])) {
+            return null;
+        }
+        if (($free_price > 0 && $product_costs['order_total'] >= $free_price)
+            || ($free_weight > 0 && $product_costs['weight'] >= $free_weight)
+        ) {
+            return 0.0;
+        }
+
+        $cost = (float) $rules['price'] + $product_costs['additional_shipping_cost'];
+        if ($rules['shipping_handling']) {
+            $cost += (float) $handling;
+        }
+
+        return $this->isValidShippingPrice($cost) ? $cost : null;
+    }
+
+    /**
+     * Carrier tax rate of each candidate for a country (country level: no
+     * state or postcode is known in a feed).
+     *
+     * @param array $candidates
+     * @param int $id_country
+     * @return array id_carrier => rate (%)
+     */
+    private function getCarrierTaxRates(array $candidates, $id_country)
+    {
+        $address = new Address();
+        $address->id_country = (int) $id_country;
+        $address->id_state = 0;
+        $address->postcode = '';
+
+        $rates = [];
+        foreach ($candidates as $candidate) {
+            $rates[(int) $candidate['carrier']->id] = (float) $candidate['carrier']->getTaxesRate($address);
+        }
+
+        return $rates;
+    }
+
+    /**
+     * Cheapest candidate once taxed with $tax_rates.
+     *
+     * @param array $candidates [carrier, price, service, transit] rows
+     * @param array $tax_rates id_carrier => rate (%), empty when taxes don't apply
+     * @return array|null [price, service, transit], null when there is no candidate
+     */
+    private function selectCheapestShipping(array $candidates, array $tax_rates)
+    {
+        $selected = null;
+        foreach ($candidates as $candidate) {
+            $id_carrier = (int) $candidate['carrier']->id;
+            $price = (float) $candidate['price'];
+            if (isset($tax_rates[$id_carrier])) {
+                $price *= 1 + ($tax_rates[$id_carrier] / 100);
+            }
+            if ($selected === null || $price < $selected['price']) {
+                $selected = ['price' => $price, 'service' => $candidate['service'], 'transit' => $candidate['transit']];
+            }
+        }
+
+        return $selected;
+    }
+
+    /**
+     * Whether a carrier price read from PrestaShop is usable: native getters
+     * may return false or null when there is no price at all, which must not
+     * become a free shipping.
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    private function isValidShippingPrice($value)
+    {
+        return is_numeric($value) && is_finite((float) $value) && (float) $value >= 0;
+    }
+
+    /**
+     * Transit time set for a carrier in the module settings.
+     *
+     * @param int $id_reference Carrier id_reference (stable across carrier edits)
+     * @return array|null [min, max] business days, or null when not set
+     */
+    private function getCarrierTransitTime($id_reference)
+    {
+        $times = isset($this->module_conf['carrier_transit_times']) ? $this->module_conf['carrier_transit_times'] : [];
+
+        return isset($times[$id_reference]) ? $times[$id_reference] : null;
+    }
+
+    /**
+     * Build <g:gtin>, <g:brand>, <g:mpn> and, when needed, <g:identifier_exists>.
+     *
+     * The brand is exported whenever the product has one, whatever the
+     * "Export products with no brand" filter says (that setting only decides
+     * which products are exported).
+     *
+     * @param array $product Product data, as completed by getItemXML()
+     * @param string $brand Manufacturer name ('' when the product has none)
+     * @return string
+     */
+    private function buildIdentifiersXml(array $product, $brand)
+    {
+        $xml = '';
+
+        $gtin = $this->getProductGtin($product);
+        if ($gtin !== '') {
+            $xml .= '<g:gtin><![CDATA[' . $this->cdataSafe($gtin) . ']]></g:gtin>' . "\n";
+        }
+
+        $brand = trim((string) $brand);
+        if ($brand !== '') {
+            $xml .= '<g:brand><![CDATA[' . $this->cdataSafe($brand) . ']]></g:brand>' . "\n";
+        }
+
+        $mpn = $this->getProductMpn($product);
+        if ($mpn !== '') {
+            $xml .= '<g:mpn><![CDATA[' . $this->cdataSafe($mpn) . ']]></g:mpn>' . "\n";
+        }
+
+        if (!empty($this->module_conf['id_exists_tag']) && !$this->hasUniqueProductIdentifier($gtin, $brand, $mpn)) {
+            $xml .= '<g:identifier_exists>no</g:identifier_exists>' . "\n";
+        }
+
+        return $xml;
+    }
+
+    /**
+     * GTIN to export: EAN13, then UPC, then (when enabled) the ISBN.
+     *
+     * @param array $product
+     * @return string '' when the product has none
+     */
+    private function getProductGtin(array $product)
+    {
+        foreach (['ean13', 'upc'] as $field) {
+            $value = isset($product[$field]) ? trim((string) $product[$field]) : '';
+            if ($value !== '' && $value !== '0') {
+                return $value;
+            }
+        }
+        if (!empty($this->module_conf['gtin_isbn'])) {
+            return $this->normalizeIsbn(isset($product['isbn']) ? $product['isbn'] : '');
+        }
+
+        return '';
+    }
+
+    /**
+     * MPN to export, read from the field chosen in "Manufacturers References type".
+     *
+     * @param array $product
+     * @return string '' when the product has none
+     */
+    private function getProductMpn(array $product)
+    {
+        $fields = ['reference' => 'reference', 'supplier_reference' => 'supplier_reference', 'mpn' => 'mpn'];
+        $type = isset($this->module_conf['mpn_type']) ? $this->module_conf['mpn_type'] : '';
+        if (!isset($fields[$type]) || !isset($product[$fields[$type]])) {
+            return '';
+        }
+
+        return trim((string) $product[$fields[$type]]);
+    }
+
+    /**
+     * Whether a product has a unique product identifier in Google's sense:
+     * a GTIN, or a brand along with an MPN. Only products with neither may
+     * be declared with identifier_exists = no.
+     *
+     * @see https://support.google.com/merchants/answer/6324478
+     *
+     * @param string $gtin
+     * @param string $brand
+     * @param string $mpn
+     * @return bool
+     */
+    private function hasUniqueProductIdentifier($gtin, $brand, $mpn)
+    {
+        return $gtin !== '' || ($brand !== '' && $mpn !== '');
+    }
+
+    /**
+     * Order a product's images for the feed: the cover first (or the first
+     * image when there is no cover), then the other images in their
+     * position order, capped to MAX_PRODUCT_IMAGES. The cover is always
+     * kept, wherever it is in the position order.
+     *
+     * @param array $images Rows from Image::getImages(), in position order
+     * @return array The first one is the <g:image_link>, the others are <g:additional_image_link>
+     */
+    private function sortImagesForFeed(array $images)
+    {
+        $images = array_values($images);
+        if (!$images) {
+            return [];
+        }
+
+        $main_key = 0;
+        foreach ($images as $key => $image) {
+            if (!empty($image['cover'])) {
+                $main_key = $key;
+                break;
+            }
+        }
+
+        $sorted = [$images[$main_key]];
+        unset($images[$main_key]);
+
+        return array_merge($sorted, array_slice(array_values($images), 0, self::MAX_PRODUCT_IMAGES - 1));
+    }
+
+    /**
+     * Image URL on the domain of the shop being exported.
+     *
+     * Link::getImageLink() takes its host from Tools::getMediaServer(),
+     * i.e. from the main domain of the shop the current request started
+     * in (cached by ShopUrl for the whole request), not from the shop the
+     * feed is generated for. Media servers, when configured, are kept.
+     *
+     * @param string $link_rewrite
+     * @param string $ids "id_product-id_image"
+     * @param string $image_type
+     * @return string
+     */
+    private function getShopImageLink($link_rewrite, $ids, $image_type)
+    {
+        return $this->rebaseMediaUrl($this->context->link->getImageLink($link_rewrite, $ids, $image_type));
+    }
+
+    /**
+     * Put a media URL (image, logo) built by Link on the exported shop's domain.
+     *
+     * @param string $url
+     * @return string
+     */
+    private function rebaseMediaUrl($url)
+    {
+        if ($this->hasMediaServers()) {
+            return (string) $url;
+        }
+
+        return $this->replaceUrlBase($url, $this->getShopDomainUrl());
+    }
+
+    /**
+     * Whether media servers (Advanced parameters > Performance) are set:
+     * their URLs are shared by every shop and must not be rewritten.
+     *
+     * @return bool
+     */
+    private function hasMediaServers()
+    {
+        // PrestaShop defines it from Configuration::get(), so false or '' when unset
+        return defined('_MEDIA_SERVER_1_') && (string) constant('_MEDIA_SERVER_1_') !== '';
+    }
+
+    /**
+     * Scheme and domain ("https://www.example.com") of the shop being exported.
+     *
+     * @return string
+     */
+    private function getShopDomainUrl()
+    {
+        $ssl = (bool) Configuration::get('PS_SSL_ENABLED', null, (int) $this->shop->id_shop_group, (int) $this->shop->id);
+        $domain = ($ssl && !empty($this->shop->domain_ssl)) ? $this->shop->domain_ssl : $this->shop->domain;
+        if (empty($domain)) {
+            return '';
+        }
+
+        return ($ssl ? 'https://' : 'http://') . $domain;
+    }
+
+    /**
+     * Replace the scheme and host of an absolute URL (or of a host-less
+     * "http:///path" URL) with $base.
+     *
+     * @param string $url
+     * @param string $base Scheme and domain, without trailing slash
+     * @return string
+     */
+    private function replaceUrlBase($url, $base)
+    {
+        $url = (string) $url;
+        if ($base === '' || !preg_match('#^(?:https?:)?//[^/]*#i', $url)) {
+            return $url;
+        }
+
+        return preg_replace('#^(?:https?:)?//[^/]*#i', rtrim($base, '/'), $url, 1);
     }
 
     /**
@@ -1509,8 +1992,17 @@ trait FeedGeneratorTrait
         }
         $labels['shipping_label'] = isset($conf['shipping_label']) ? $conf['shipping_label'] : '';
         $labels['return_policy_label'] = isset($conf['return_policy_label']) ? $conf['return_policy_label'] : '';
+        // A return policy label set on the product's category (or inherited
+        // from a parent category) takes precedence over the global source.
+        $category_return_label = isset($product['category_default'], $this->categories_values[$product['category_default']]['gcat_return_policy_label'])
+            ? (string) $this->categories_values[$product['category_default']]['gcat_return_policy_label']
+            : '';
         $label_data = null;
         foreach ($labels as $tag => $source) {
+            if ($tag === 'return_policy_label' && $category_return_label !== '') {
+                $xml .= '<g:return_policy_label><![CDATA[' . $this->cdataSafe($category_return_label) . ']]></g:return_policy_label>' . "\n";
+                continue;
+            }
             if ($source === '') {
                 continue;
             }

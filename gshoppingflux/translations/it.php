@@ -131,10 +131,7 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_78c13fd11da8afedfa6b076faa147
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_0b24c1cd3f4dbb4207dfbe04236f4709'] = 'Consenti l\'esportazione delle dimensioni di ogni prodotto, se indicate nella scheda prodotto';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_4631829437f345cab2da5358ddab9758'] = 'Esporta i prodotti senza marca';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7624d885926a49bf19814131cca22148'] = 'Consenti l\'esportazione dei prodotti privi di marca (produttore)';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5289849ac5630fa867d94a3620c50f29'] = 'Imposta il tag <identifier_exists> su FALSE';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_ccee9fce966efd47dafc4bac5763e898'] = 'Se il tuo prodotto è nuovo (indicato tramite l\'attributo condizione) e non ha né GTIN e marca, né MPN e marca.';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5a3fa5bb3a456f9388c96b09c3ca8386'] = 'identifier_exists: definizione';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_de4a309a0d33b4c4525a797178fc221c'] = 'Esporta i prodotti non disponibili (prodotti esauriti)';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_aea85c68958897b16f69a15fb4efeee1'] = 'Esporta la quantità dei prodotti';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_f041d2b1675750922a609743c2091963'] = 'Esporta l\'indicazione "In offerta"';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c2f295eb49abe9471f1d1fde92a63c44'] = 'Genera i file nella radice del sito';
@@ -230,3 +227,16 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_ec136b444eede3bc85639fac0dd06
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_8be951da290dcf198a8716d3e3d69b63'] = 'Usa l\'ISBN come GTIN';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2d3a07311a98e4fd5bcc320631e46ad9'] = 'Valore esportato come <g:custom_label_N>, per organizzare le offerte e i rapporti delle tue campagne Shopping (max 100 caratteri).';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_44fdec47036f482b68b748f9d786801b'] = 'giorni';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7f79fc19c81cc7888bf51e625d5e19ff'] = 'Impostare il tag <identifier_exists> su "no"';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2ac6b341f51d7957f217ff9b28dd9787'] = 'Esporta <g:identifier_exists>no</g:identifier_exists> per i prodotti che non hanno né un GTIN né una marca insieme a un MPN.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_b230e52fdbc722862e2a357c27e67ed5'] = 'Esportare i prodotti esauriti';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c4dcb777a2aaf1bc95a7ecc9282fda24'] = 'Consente l\'esportazione dei prodotti senza scorte (compresi quelli ancora ordinabili, esportati come preorder/backorder).';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_a1c39ba0b85886b8159cc8864c804937'] = 'Esportare i prodotti non disponibili per l\'ordine';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5edfb76069514917ccb101fc80163cc0'] = 'Consente l\'esportazione dei prodotti la cui opzione "Disponibile per l\'ordine" è disattivata, qualunque sia la loro giacenza. Sono esportati come esauriti (out of stock).';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2f971b40d653fdc222a3ab9f3d8bce2d'] = 'Escludere i prodotti in preorder/backorder senza data di disponibilità';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_aa23b6731af91d01e579912ed4f6eae1'] = 'I prodotti esauriti ma ancora ordinabili vengono esclusi dal feed finché non hanno una "Data di disponibilità" futura, poiché Google ne richiede una per preorder e backorder. Le loro impostazioni PrestaShop non vengono modificate: tornano nel feed non appena sono disponibili o ricevono una data.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_8893190fcd82acc46b9af293a0a047a9'] = 'Automatico: preorder con una data di disponibilità futura, altrimenti backorder';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_dd8f89c2d3cb5b1940152a13a5132688'] = 'Tempi di transito dei corrieri';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_72d7c10e96dbde0c2b274e2066fb6c58'] = 'Usato da "Genera le spese di spedizione in più paesi": il tempo di transito del corriere scelto per ogni paese è esportato come <g:min_transit_time>/<g:max_transit_time> nel suo <g:shipping>. Giorni lavorativi, nella forma "min-max" (es. 1-3) o un solo numero. Lasciare vuoto per non usarlo.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5eefbe3581574e537448c00d0d488a38'] = 'Esportato come <g:return_policy_label> per i prodotti di questa categoria e delle sue sottocategorie, per corrispondere a una politica di reso del tuo account Merchant Center. Ha la precedenza sull\'"Etichetta delle condizioni di reso" degli attributi Google aggiuntivi. Lasciare vuoto per ereditarla dalla categoria superiore.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5e59cd5dfc4cb1ba88f0eef92c66a928'] = 'La categoria principale "%1$s" impone la disponibilità "%2$s", ereditata da tutte le categorie senza un valore proprio: tutti i prodotti sono esportati come "%2$s", qualunque sia la loro giacenza. Modifica questa categoria nell\'elenco qui sotto e svuota la sua "Disponibilità dei prodotti" per esportare la disponibilità di ogni prodotto.';

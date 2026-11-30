@@ -269,6 +269,15 @@ trait AdminCategoriesLangTrait
                             'name' => 'name',
                         ],
                     ],
+                    // Return policy label
+                    [
+                        'type' => 'text',
+                        'label' => $this->l('Return policy label'),
+                        'name' => 'return_policy_label',
+                        'class' => 'fixed-width-xl',
+                        'maxlength' => 50,
+                        'desc' => $this->l('Exported as <g:return_policy_label> for the products of this category and of its subcategories, to match a return policy of your Merchant Center account. Takes precedence over the "Return policy label" of the additional Google attributes. Leave empty to inherit it from the parent category.'),
+                    ],
                     // Gender attribute selector
                     [
                         'type' => 'select',
@@ -401,6 +410,7 @@ trait AdminCategoriesLangTrait
         $gcatmaterial_edit = '';
         $gcatpattern_edit = '';
         $gcatsize_edit = '';
+        $gcatreturn_edit = '';
         $gcategory_edit = '';
         $gcatlabel_edit = '';
 
@@ -424,6 +434,7 @@ trait AdminCategoriesLangTrait
             $gcatmaterial_edit = $gcateg['material'];
             $gcatpattern_edit = $gcateg['pattern'];
             $gcatsize_edit = $gcateg['size'];
+            $gcatreturn_edit = $gcateg['return_policy_label'];
             $gcategory_edit = $gcateg['gcategory'];
             $gcatlabel_edit = $gcateg['breadcrumb'];
         }
@@ -441,6 +452,7 @@ trait AdminCategoriesLangTrait
             'material[]' => ArrayHelper::safeExplode(ArrayHelper::getValue('material[]', isset($gcatmaterial_edit) ? $gcatmaterial_edit : '')),
             'pattern[]' => ArrayHelper::safeExplode(ArrayHelper::getValue('pattern[]', isset($gcatpattern_edit) ? $gcatpattern_edit : '')),
             'size[]' => ArrayHelper::safeExplode(ArrayHelper::getValue('size[]', isset($gcatsize_edit) ? $gcatsize_edit : '')),
+            'return_policy_label' => ArrayHelper::getValue('return_policy_label', $gcatreturn_edit),
         ];
 
         // Initialize Google category names for all languages
