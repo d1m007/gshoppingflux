@@ -76,6 +76,12 @@ Fixes:
   - shipping costs are only taxed for feeds whose language/currency pair is set to "tax included"
   - carrier delays with `&` or `<` no longer produce an invalid XML feed
   - carriers, countries and shipping settings are read for the exported shop
+- Fix product prices and "by price" shipping ranges being computed in the currency of the request context instead of the default currency, giving wrong `<g:price>` values when that context currency was not the default one
+- Fix shop specific product values (available for order, availability date, on sale, condition, wholesale price) being read from the product table instead of the exported shop (#153, #159)
+- Fix the "tax included" setting being taken from any shop's language/currency pair for the same language
+- Fix carrier prices cached by PrestaShop for another shop being reused when several shops are exported in the same request (#156)
+- Validate the ISBN check digit, and leave out products whose only GTIN is an invalid ISBN when "Export products with no GTIN code" is disabled (#150)
+- `<g:availability_date>` is only sent for a valid date at most one year ahead, as Google asks (#153)
 - Fix the shop duplication hook attaching the copied Google category names to category ID 0
 - Fix the module install failing from the command line (no context currency)
 - Fix a PHP warning for every product when the description type setting is missing, and PHP 8.1+ deprecations when a product is filtered out
@@ -85,7 +91,7 @@ New options:
 
 - "Export products not available for order", separate from "Export out of stock products" (formerly "Export non-available products"), so that out of stock products that can still be ordered can be exported without catalog-only products (#159). An upgraded shop keeps the previous behavior: it follows "Export out of stock products" until saved
 - "Automatic" value for out of stock but orderable products: `preorder` when the product (or combination) has a future availability date, `backorder` otherwise (#153)
-- "Exclude preorder/backorder products without availability date", since Google requires an `availability_date` for them (#154)
+- "Exclude preorder/backorder products without availability date", since Google requires an `availability_date` for them: also applies when "Export availability date" is disabled (#154)
 - Return policy label per category, inherited by subcategories and taking precedence over the global "Return policy label" source (#157)
 - Transit times per carrier, exported as `<g:min_transit_time>`/`<g:max_transit_time>` in the `<g:shipping>` of the carrier selected for each country (#158)
 

@@ -551,6 +551,10 @@ trait FeedGeneratorTrait
         $this->carriersByZoneCache = [];
         $this->carriersCache = [];
         $this->categoryNamesCache = [];
+        // PrestaShop caches delivery prices and range checks per request
+        // without the shop in the cache key, while the prices themselves can
+        // be shop specific: start every file from a clean cache.
+        $this->resetCarrierCache();
 
         $id_lang = (int) $lang['id_lang'];
         // Built once here and threaded through getItemXML()/
@@ -594,13 +598,16 @@ trait FeedGeneratorTrait
         // File header
         fwrite($googleshoppingfile, $xml);
 
-        $sql = 'SELECT DISTINCT p.*, pl.*, ps.id_category_default as category_default, gc.export, glc.tax_included, gl.* '
+        // Shop specific product values (product_shop) override the product
+        // table ones. The "tax included" flag is the one of the language/
+        // currency pair being generated for this shop ($lang).
+        $sql = 'SELECT DISTINCT p.*, ps.`available_for_order`, ps.`available_date`, ps.`on_sale`, ps.`condition`, ps.`wholesale_price`, '
+            . 'pl.*, ps.id_category_default as category_default, gc.export, gl.* '
             . 'FROM ' . _DB_PREFIX_ . 'product p '
             . 'INNER JOIN ' . _DB_PREFIX_ . 'product_lang pl ON pl.id_product = p.id_product '
             . 'INNER JOIN ' . _DB_PREFIX_ . 'product_shop ps ON ps.id_product = p.id_product '
             . 'INNER JOIN ' . _DB_PREFIX_ . 'category c ON c.id_category = p.id_category_default '
             . 'INNER JOIN ' . _DB_PREFIX_ . 'gshoppingflux gc ON gc.id_gcategory = ps.id_category_default '
-            . 'INNER JOIN ' . _DB_PREFIX_ . 'gshoppingflux_lc glc ON glc.`id_glang` = ' . $id_lang . ' '
             . 'INNER JOIN ' . _DB_PREFIX_ . 'gshoppingflux_lang gl ON gl.id_gcategory = ps.id_category_default '
             . 'WHERE `p`.`price` >= 0 AND `c`.`active` = 1 AND `gc`.`export` = 1 '
             . 'AND `pl`.`id_lang` = ' . $id_lang . ' AND `gl`.`id_lang` = ' . $id_lang;
@@ -634,6 +641,7 @@ trait FeedGeneratorTrait
         $this->nb_prd_w_attr = [];
 
         foreach ($products as $product) {
+            $product['tax_included'] = isset($lang['tax_included']) ? (int) $lang['tax_included'] : 1;
             $p = new Product($product['id_product'], true, $id_lang, $id_shop, $this->context);
 
             $attributesResume = null;
@@ -824,10 +832,12 @@ trait FeedGeneratorTrait
         if (empty($this->module_conf['export_not_orderable']) && empty($product['available_for_order'])) {
             return true;
         }
-        // "Exclude preorder/backorder products without availability date"
+        // "Exclude preorder/backorder products without availability date":
+        // without a date in the feed, whether the product has none or the
+        // "Export availability date" option is disabled.
         if (!empty($this->module_conf['exclude_oos_without_date'])
             && in_array($this->getProductAvailability($product, $p), ['preorder', 'backorder'], true)
-            && $this->getFutureAvailabilityDate($product) === ''
+            && (empty($this->module_conf['availability_date']) || $this->getFutureAvailabilityDate($product) === '')
         ) {
             return true;
         }
@@ -846,8 +856,11 @@ trait FeedGeneratorTrait
     {
         $use_tax = ($product['tax_included'] ? true : false);
         $no_tax = (!$use_tax ? true : false);
-        $product['price'] = (float) $p->getPriceStatic($product['id_product'], $use_tax, $combination) * $currency->conversion_rate;
-        $product['price_without_reduct'] = (float) $p->getPriceWithoutReduct($no_tax, $combination) * $currency->conversion_rate;
+        // Product::getPriceStatic() returns prices in the context currency:
+        // bring them back to the default currency before converting them to
+        // the currency of the feed.
+        $product['price'] = $this->toDefaultCurrency((float) $p->getPriceStatic($product['id_product'], $use_tax, $combination)) * $currency->conversion_rate;
+        $product['price_without_reduct'] = $this->toDefaultCurrency((float) $p->getPriceWithoutReduct($no_tax, $combination)) * $currency->conversion_rate;
         $product['price'] = Tools::ps_round($product['price'], $this->getPriceDisplayPrecision());
         $product['price_without_reduct'] = Tools::ps_round($product['price_without_reduct'], $this->getPriceDisplayPrecision());
 
@@ -986,6 +999,14 @@ trait FeedGeneratorTrait
 
         // Exclude out of stock / not orderable products, as configured
         if ($this->isExcludedByAvailability($product, $p)) {
+            ++$this->nb_not_exported_products;
+
+            return '';
+        }
+
+        // "Export products with no GTIN code" disabled: the SQL filter only
+        // checks that a code is typed in, an invalid ISBN gives no GTIN.
+        if ($this->module_conf['no_gtin'] != 1 && $this->getProductGtin($product) === '') {
             ++$this->nb_not_exported_products;
 
             return '';
@@ -1283,6 +1304,7 @@ trait FeedGeneratorTrait
         if ($changed) {
             Shop::setContext(Shop::CONTEXT_SHOP, (int) $id_shop);
             $this->context->shop = $this->shop;
+            $this->resetCarrierCache();
         }
 
         try {
@@ -1310,6 +1332,7 @@ trait FeedGeneratorTrait
         } else {
             Shop::setContext($previous_context, $previous_id);
         }
+        $this->resetCarrierCache();
     }
 
     /**
@@ -1327,7 +1350,7 @@ trait FeedGeneratorTrait
         // Product price as PrestaShop compares it to the free shipping
         // threshold and to the "by price" ranges: tax included, in the shop
         // default currency.
-        $order_total = (float) Product::getPriceStatic((int) $product['id_product'], true, $combination ? (int) $combination : null);
+        $order_total = $this->toDefaultCurrency((float) Product::getPriceStatic((int) $product['id_product'], true, $combination ? (int) $combination : null));
         $product_costs = [
             'weight' => (float) $product['weight'],
             'width' => (float) $product['width'],
@@ -1469,12 +1492,12 @@ trait FeedGeneratorTrait
             $rules['is_free'] = true;
         } elseif ($method == Carrier::SHIPPING_METHOD_WEIGHT) {
             if ($carrier->range_behavior) {
-                $rules['in_range'] = (bool) Carrier::checkDeliveryPriceByWeight((int) $carrier->id, $product_costs['weight'], (int) $id_zone);
+                $rules['in_range'] = $this->isValidShippingRange(Carrier::checkDeliveryPriceByWeight((int) $carrier->id, $product_costs['weight'], (int) $id_zone));
             }
             $rules['price'] = $carrier->getDeliveryPriceByWeight($product_costs['weight'], (int) $id_zone);
         } elseif ($method == Carrier::SHIPPING_METHOD_PRICE) {
             if ($carrier->range_behavior) {
-                $rules['in_range'] = (bool) Carrier::checkDeliveryPriceByPrice((int) $carrier->id, $product_costs['order_total'], (int) $id_zone, (int) $id_default_currency);
+                $rules['in_range'] = $this->isValidShippingRange(Carrier::checkDeliveryPriceByPrice((int) $carrier->id, $product_costs['order_total'], (int) $id_zone, (int) $id_default_currency));
             }
             $rules['price'] = $carrier->getDeliveryPriceByPrice($product_costs['order_total'], (int) $id_zone, (int) $id_default_currency);
         } else {
@@ -1574,6 +1597,50 @@ trait FeedGeneratorTrait
         }
 
         return $selected;
+    }
+
+    /**
+     * Result of Carrier::checkDeliveryPriceByWeight()/ByPrice(): true when
+     * the product is in one of the carrier's ranges. Before PrestaShop 8, a
+     * delivery price hook could make it return that price instead, and a
+     * price of 0 still means "in range".
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    private function isValidShippingRange($value)
+    {
+        return $value === true || $this->isValidShippingPrice($value);
+    }
+
+    /**
+     * Empty PrestaShop's per-request carrier price caches (PrestaShop 1.7+).
+     */
+    private function resetCarrierCache()
+    {
+        if (is_callable(['Carrier', 'resetStaticCache'])) {
+            Carrier::resetStaticCache();
+        }
+    }
+
+    /**
+     * Convert an amount returned by PrestaShop in the context currency
+     * (product prices) to the shop default currency.
+     *
+     * @param float $amount
+     * @return float
+     */
+    private function toDefaultCurrency($amount)
+    {
+        $context_currency = isset($this->context->currency) ? $this->context->currency : null;
+        if (!is_object($context_currency) || empty($context_currency->id)
+            || (int) $context_currency->id === (int) Configuration::get('PS_CURRENCY_DEFAULT')
+            || (float) $context_currency->conversion_rate <= 0
+        ) {
+            return (float) $amount;
+        }
+
+        return (float) $amount / (float) $context_currency->conversion_rate;
     }
 
     /**
@@ -2244,28 +2311,50 @@ trait FeedGeneratorTrait
 
     /**
      * Normalize an ISBN for <g:gtin>: dashes/spaces removed, and ISBN-10
-     * converted to ISBN-13 (Google no longer accepts ISBN-10).
+     * converted to ISBN-13 (Google no longer accepts ISBN-10). The check
+     * digit must be valid.
      *
      * @param string $isbn
-     * @return string ISBN-13, or '' when the value isn't an ISBN
+     * @return string ISBN-13, or '' when the value isn't a valid ISBN
      */
     private function normalizeIsbn($isbn)
     {
         $isbn = Tools::strtoupper(preg_replace('/[^0-9Xx]/', '', (string) $isbn));
         if (preg_match('/^97[89][0-9]{10}$/', $isbn)) {
-            return $isbn;
+            return $this->getIsbn13CheckDigit(substr($isbn, 0, 12)) === (int) $isbn[12] ? $isbn : '';
         }
         if (!preg_match('/^[0-9]{9}[0-9X]$/', $isbn)) {
             return '';
         }
 
-        $isbn13 = '978' . substr($isbn, 0, 9);
+        // ISBN-10 check digit: weights 10 to 1, modulo 11 ("X" is 10)
         $sum = 0;
-        for ($i = 0; $i < 12; ++$i) {
-            $sum += (int) $isbn13[$i] * ($i % 2 ? 3 : 1);
+        for ($i = 0; $i < 10; ++$i) {
+            $sum += ($isbn[$i] === 'X' ? 10 : (int) $isbn[$i]) * (10 - $i);
+        }
+        if ($sum % 11 !== 0) {
+            return '';
         }
 
-        return $isbn13 . ((10 - $sum % 10) % 10);
+        $isbn13 = '978' . substr($isbn, 0, 9);
+
+        return $isbn13 . $this->getIsbn13CheckDigit($isbn13);
+    }
+
+    /**
+     * EAN-13 / ISBN-13 check digit of the first 12 digits.
+     *
+     * @param string $digits
+     * @return int
+     */
+    private function getIsbn13CheckDigit($digits)
+    {
+        $sum = 0;
+        for ($i = 0; $i < 12; ++$i) {
+            $sum += (int) $digits[$i] * ($i % 2 ? 3 : 1);
+        }
+
+        return (10 - $sum % 10) % 10;
     }
 
     /**
@@ -2287,6 +2376,10 @@ trait FeedGeneratorTrait
         if ($this->isEmptyDate($date)) {
             return '';
         }
+        // strtotime() silently turns 2027-02-30 into 2027-03-02
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', trim((string) $date), $parts) && !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            return '';
+        }
         $timestamp = strtotime((string) $date);
 
         return $timestamp === false ? '' : date('Y-m-d\TH:iO', $timestamp);
@@ -2294,7 +2387,7 @@ trait FeedGeneratorTrait
 
     /**
      * <g:availability_date> value: the product availability date, only when
-     * it is still to come.
+     * it is still to come, and at most one year ahead as Google asks.
      *
      * @param string $date PrestaShop available_date
      * @param int $now Current timestamp
@@ -2303,7 +2396,8 @@ trait FeedGeneratorTrait
     private function formatAvailabilityDate($date, $now)
     {
         $formatted = $this->formatGoogleDate($date);
-        if ($formatted === '' || strtotime((string) $date) <= (int) $now) {
+        $timestamp = strtotime((string) $date);
+        if ($formatted === '' || $timestamp <= (int) $now || $timestamp > strtotime('+1 year', (int) $now)) {
             return '';
         }
 

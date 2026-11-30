@@ -273,7 +273,7 @@ class FeedFixesTest extends ModuleTestCase
         $module = $this->makeFeedModule($this->moduleConf(['oos_availability' => 'auto']));
         $p = $this->orderableProduct();
 
-        $this->assertSame('preorder', $this->callPrivate($module, 'getProductAvailability', [$this->stockProduct(['available_date' => '2099-01-01']), $p]));
+        $this->assertSame('preorder', $this->callPrivate($module, 'getProductAvailability', [$this->stockProduct(['available_date' => date('Y-m-d', strtotime('+30 days'))]), $p]));
         $this->assertSame('backorder', $this->callPrivate($module, 'getProductAvailability', [$this->stockProduct(), $p]));
         $this->assertSame('backorder', $this->callPrivate($module, 'getProductAvailability', [$this->stockProduct(['available_date' => '2001-01-01']), $p]));
         $this->assertSame('in stock', $this->callPrivate($module, 'getProductAvailability', [$this->stockProduct(['quantity' => 3]), $p]));
@@ -308,11 +308,11 @@ class FeedFixesTest extends ModuleTestCase
     public function testOrderableOutOfStockProductsWithoutDateCanBeExcluded()
     {
         $p = $this->orderableProduct();
-        $conf = ['export_nap' => 1, 'export_not_orderable' => 1, 'exclude_oos_without_date' => 1];
+        $conf = ['export_nap' => 1, 'export_not_orderable' => 1, 'exclude_oos_without_date' => 1, 'availability_date' => 1];
         $module = $this->makeFeedModule($this->moduleConf($conf));
 
         $this->assertTrue($this->callPrivate($module, 'isExcludedByAvailability', [$this->stockProduct(), $p]));
-        $this->assertFalse($this->callPrivate($module, 'isExcludedByAvailability', [$this->stockProduct(['available_date' => '2099-01-01']), $p]));
+        $this->assertFalse($this->callPrivate($module, 'isExcludedByAvailability', [$this->stockProduct(['available_date' => date('Y-m-d', strtotime('+30 days'))]), $p]));
         $this->assertFalse($this->callPrivate($module, 'isExcludedByAvailability', [$this->stockProduct(['quantity' => 2]), $p]));
         $this->assertFalse($this->callPrivate($module, 'isExcludedByAvailability', [$this->stockProduct(), new Product()]), 'plain out of stock is not concerned');
 
@@ -346,5 +346,73 @@ class FeedFixesTest extends ModuleTestCase
         $this->assertSame('magazines', $this->callPrivate($module, 'sanitizeReturnPolicyLabel', ['  <b>magazines</b> ']));
         $this->assertSame(50, mb_strlen($this->callPrivate($module, 'sanitizeReturnPolicyLabel', [str_repeat('a', 80)])));
         $this->assertSame('', $this->callPrivate($module, 'sanitizeReturnPolicyLabel', [null]));
+    }
+
+    // ---- follow-up review of #160 ----------------------------------------------
+
+    public function testIsbnCheckDigitIsValidated()
+    {
+        $module = $this->makeModule();
+
+        $this->assertSame('9782070368228', $this->callPrivate($module, 'normalizeIsbn', ['978-2-07-036822-8']));
+        $this->assertSame('', $this->callPrivate($module, 'normalizeIsbn', ['978-2-07-036822-9']), 'wrong ISBN-13 check digit');
+        $this->assertSame('9780306406157', $this->callPrivate($module, 'normalizeIsbn', ['0-306-40615-2']));
+        $this->assertSame('', $this->callPrivate($module, 'normalizeIsbn', ['0-306-40615-3']), 'wrong ISBN-10 check digit');
+        $this->assertSame('9780804429573', $this->callPrivate($module, 'normalizeIsbn', ['080442957X']));
+    }
+
+    public function testProductWithAnInvalidIsbnHasNoGtin()
+    {
+        $xml = $this->identifiers(['gtin_isbn' => 1, 'id_exists_tag' => 1, 'mpn_type' => 'mpn'], ['isbn' => '978-2-07-036822-9']);
+
+        $this->assertSame('<g:identifier_exists>no</g:identifier_exists>' . "\n", $xml);
+    }
+
+    public function testAvailabilityDateMustBeAValidDateWithinOneYear()
+    {
+        $module = $this->makeModule();
+        $now = strtotime('2026-06-01 12:00:00');
+
+        $this->assertSame('', $this->callPrivate($module, 'formatGoogleDate', ['2027-02-30']), 'not normalized to March 2');
+        $this->assertSame('', $this->callPrivate($module, 'formatAvailabilityDate', ['2027-02-30', $now]));
+        $this->assertSame('2027-05-31T00:00+0200', $this->callPrivate($module, 'formatAvailabilityDate', ['2027-05-31', $now]));
+        $this->assertSame('', $this->callPrivate($module, 'formatAvailabilityDate', ['2027-12-01', $now]), 'more than one year ahead');
+    }
+
+    public function testDatedPreorderIsExcludedWhenItsDateIsNotExported()
+    {
+        $conf = ['export_nap' => 1, 'export_not_orderable' => 1, 'exclude_oos_without_date' => 1, 'availability_date' => 0];
+        $module = $this->makeFeedModule($this->moduleConf($conf));
+
+        $this->assertTrue($this->callPrivate($module, 'isExcludedByAvailability', [$this->stockProduct(['available_date' => date('Y-m-d', strtotime('+30 days'))]), $this->orderableProduct()]));
+    }
+
+    public function testRangeChecksAcceptOldPrestaShopHookPrices()
+    {
+        $module = $this->makeModule();
+
+        $this->assertTrue($this->callPrivate($module, 'isValidShippingRange', [true]));
+        $this->assertTrue($this->callPrivate($module, 'isValidShippingRange', [0]), 'a hook price of 0 means "in range"');
+        $this->assertTrue($this->callPrivate($module, 'isValidShippingRange', ['4.10']));
+        $this->assertFalse($this->callPrivate($module, 'isValidShippingRange', [false]));
+        $this->assertFalse($this->callPrivate($module, 'isValidShippingRange', [null]));
+    }
+
+    public function testPricesAreBroughtBackToTheDefaultCurrency()
+    {
+        Configuration::$values['PS_CURRENCY_DEFAULT'] = '1';
+        $module = $this->makeModule();
+        $usd = new stdClass();
+        $usd->id = 2;
+        $usd->conversion_rate = 1.5;
+        $module->context = (object) ['currency' => $usd];
+
+        $this->assertSame(80.0, $this->callPrivate($module, 'toDefaultCurrency', [120.0]));
+
+        $eur = new stdClass();
+        $eur->id = 1;
+        $eur->conversion_rate = 1.0;
+        $module->context = (object) ['currency' => $eur];
+        $this->assertSame(120.0, $this->callPrivate($module, 'toDefaultCurrency', [120.0]));
     }
 }
