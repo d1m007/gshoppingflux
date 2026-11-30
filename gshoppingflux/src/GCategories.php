@@ -203,6 +203,7 @@ class GCategories
             'material' => $ret[0]['material'],
             'pattern' => $ret[0]['pattern'],
             'size' => $ret[0]['size'],
+            'return_policy_label' => isset($ret[0]['return_policy_label']) ? $ret[0]['return_policy_label'] : '',
         ];
     }
 
@@ -225,10 +226,11 @@ class GCategories
      * @param string $pattern Pattern attribute value
      * @param string $size Size attribute value
      * @param int $id_shop Shop ID for multi-shop support
+     * @param string $return_policy_label Merchant Center return policy label ('' = inherited)
      *
      * @return bool True on success, false if validation fails
      */
-    public static function add($id_category, $gcateg, $export, $condition, $availability, $gender, $age_group, $color, $material, $pattern, $size, $id_shop)
+    public static function add($id_category, $gcateg, $export, $condition, $availability, $gender, $age_group, $color, $material, $pattern, $size, $id_shop, $return_policy_label = '')
     {
         // Validation: ensure category ID is provided
         if (empty($id_category)) {
@@ -239,23 +241,26 @@ class GCategories
             return false;
         }
 
-        // Insert main category configuration record
-        Db::getInstance()->insert(
-            'gshoppingflux',
-            [
-                'id_gcategory' => (int) $id_category,
-                'export' => (int) $export,
-                'condition' => $condition,
-                'availability' => $availability,
-                'gender' => $gender,
-                'age_group' => $age_group,
-                'color' => $color,
-                'material' => $material,
-                'pattern' => $pattern,
-                'size' => $size,
-                'id_shop' => (int) $id_shop,
-            ]
-        );
+        // Insert main category configuration record. return_policy_label
+        // defaults to '' in the table: it is only written when set, so that
+        // categories can still be added before upgrade-1.10.0.php has run.
+        $values = [
+            'id_gcategory' => (int) $id_category,
+            'export' => (int) $export,
+            'condition' => $condition,
+            'availability' => $availability,
+            'gender' => $gender,
+            'age_group' => $age_group,
+            'color' => $color,
+            'material' => $material,
+            'pattern' => $pattern,
+            'size' => $size,
+            'id_shop' => (int) $id_shop,
+        ];
+        if ((string) $return_policy_label !== '') {
+            $values['return_policy_label'] = (string) $return_policy_label;
+        }
+        Db::getInstance()->insert('gshoppingflux', $values);
 
         // Insert language-specific translations for Google category names.
         // Db::insert() already escapes scalar array values, so no explicit
@@ -292,10 +297,11 @@ class GCategories
      * @param string $pattern Updated pattern attribute
      * @param string $size Updated size attribute
      * @param int $id_shop Shop ID for scoped updates
+     * @param string|null $return_policy_label Merchant Center return policy label ('' = inherited, null = unchanged)
      *
      * @return bool True on success, false if validation fails
      */
-    public static function update($id_category, $gcateg, $export, $condition, $availability, $gender, $age_group, $color, $material, $pattern, $size, $id_shop)
+    public static function update($id_category, $gcateg, $export, $condition, $availability, $gender, $age_group, $color, $material, $pattern, $size, $id_shop, $return_policy_label = null)
     {
         // Validation: ensure category ID is provided
         if (empty($id_category)) {
@@ -308,19 +314,23 @@ class GCategories
         }
 
         // Update main category configuration record
+        $values = [
+            'export' => (int) $export,
+            'condition' => $condition,
+            'availability' => $availability,
+            'gender' => $gender,
+            'age_group' => $age_group,
+            'color' => $color,
+            'material' => $material,
+            'pattern' => $pattern,
+            'size' => $size,
+        ];
+        if ($return_policy_label !== null) {
+            $values['return_policy_label'] = (string) $return_policy_label;
+        }
         Db::getInstance()->update(
             'gshoppingflux',
-            [
-                'export' => (int) $export,
-                'condition' => $condition,
-                'availability' => $availability,
-                'gender' => $gender,
-                'age_group' => $age_group,
-                'color' => $color,
-                'material' => $material,
-                'pattern' => $pattern,
-                'size' => $size,
-            ],
+            $values,
             'id_gcategory = ' . (int) $id_category . ' AND id_shop=' . (int) $id_shop
         );
 

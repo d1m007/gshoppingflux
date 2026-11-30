@@ -20,7 +20,8 @@ Follow these steps to get up and running with your product feeds fast.
 - 1.7.x
 - 8.x
 - 9.0.1
-- **9.1.5** ✨ (New!)
+- 9.1.5
+- **9.2.1** ✨ (New!)
 
 ### Installing
 
@@ -55,6 +56,46 @@ Depending on your store and what you want to send to google, you would need to c
 - ✅ Additional Google attributes (all optional, disabled by default): ISBN as GTIN, native MPN field, backorder, availability date, sale price effective dates, cost of goods sold, bundles, item group title, variant options, product details, product dimensions/weight, PDF documents, adult, energy classes and EPREL certification, size system/type, shipping/handling attributes, excluded destinations, custom labels, shipping and return policy labels
 
 ## Changelog
+
+### Version 1.10.0 (2026)
+
+Fixes and improvements reported by @Marquis7373. A shop upgraded from 1.9.0 keeps the same export filters and availability values until the new options are changed.
+
+Fixes:
+
+- Fix `<g:identifier_exists>` set to `FALSE` for products having a GTIN but no brand or MPN: it is now only sent (as `no`) for products with neither a GTIN nor a brand along with an MPN (#151)
+- Fix the brand never being exported when "Export products with no brand" is disabled, and brands containing `&` exported as `&amp;` in `<g:brand>` and in the title
+- Fix the main image (`<g:image_link>`) missing when the product cover is beyond the 10th image (#155)
+- Fix image and logo URLs using the domain of the shop the back office or CRON request was made on, instead of the exported shop's domain, in multi-shop installs (#152). The channel link, logo and shop name in the feed header are also those of the exported shop
+- Fix the "Generate shipping costs in several countries" mode (#156):
+  - the carrier tax is now that of each destination country, and the cheapest carrier is chosen per country
+  - a carrier that is too big or too heavy for the product no longer stops the evaluation of the next carriers, which were then exported as free shipping
+  - carriers with no price for the product's weight/price range, or disabled out of their ranges, are no longer exported as free (or fallback) shipping
+  - size limits are checked axis by axis without truncating decimals, as PrestaShop does
+  - "by price" ranges and the free shipping threshold now use the product price tax included in the default currency, as in the cart
+  - shipping costs are only taxed for feeds whose language/currency pair is set to "tax included"
+  - carrier delays with `&` or `<` no longer produce an invalid XML feed
+  - carriers, countries and shipping settings are read for the exported shop
+- Fix product prices and "by price" shipping ranges being computed in the currency of the request context instead of the default currency, giving wrong `<g:price>` values when that context currency was not the default one
+- Fix shop specific product values (available for order, availability date, on sale, condition, wholesale price) being read from the product table instead of the exported shop (#153, #159)
+- Fix the "tax included" setting being taken from any shop's language/currency pair for the same language
+- Fix carrier prices cached by PrestaShop for another shop being reused when several shops are exported in the same request (#156)
+- Validate the ISBN check digit, and leave out products whose only GTIN is an invalid ISBN when "Export products with no GTIN code" is disabled (#150)
+- `<g:availability_date>` is only sent for a valid date at most one year ahead, as Google asks (#153)
+- Fix the shop duplication hook attaching the copied Google category names to category ID 0
+- Fix the module install failing from the command line (no context currency)
+- Fix a PHP warning for every product when the description type setting is missing, and PHP 8.1+ deprecations when a product is filtered out
+- New installs no longer force the "in stock" availability on the root category, which every category inherited: products are exported with the availability computed from their stock. A warning is shown in the back office when the root category still forces an availability
+
+New options:
+
+- "Export products not available for order", separate from "Export out of stock products" (formerly "Export non-available products"), so that out of stock products that can still be ordered can be exported without catalog-only products (#159). An upgraded shop keeps the previous behavior: it follows "Export out of stock products" until saved
+- "Automatic" value for out of stock but orderable products: `preorder` when the product (or combination) has a future availability date, `backorder` otherwise (#153)
+- "Exclude preorder/backorder products without availability date", since Google requires an `availability_date` for them: also applies when "Export availability date" is disabled (#154)
+- Return policy label per category, inherited by subcategories and taking precedence over the global "Return policy label" source (#157)
+- Transit times per carrier, exported as `<g:min_transit_time>`/`<g:max_transit_time>` in the `<g:shipping>` of the carrier selected for each country (#158)
+
+The ISBN as GTIN request (#150) was already covered by the "Use ISBN as GTIN" option of 1.9.0.
 
 ### Version 1.9.0 (2026)
 

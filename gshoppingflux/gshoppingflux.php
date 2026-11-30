@@ -9,7 +9,7 @@
  * @package GShoppingFlux
  * @copyright 2014-2026 Google Shopping Flux Contributors
  * @license Apache License 2.0
- * @version 1.9.0
+ * @version 1.10.0
  */
 
 if (!defined('_PS_VERSION_')) {
@@ -158,6 +158,12 @@ class GShoppingFlux extends Module
         'GS_CUSTOM_LABEL_4' => '',
         'GS_SHIPPING_LABEL' => '',
         'GS_RETURN_POLICY_LABEL' => '',
+        // 1.10.0. GS_EXPORT_NOT_ORDERABLE is only seeded on install: a shop
+        // upgraded without it keeps following GS_EXPORT_NAP, see
+        // getConfigFieldsValues().
+        'GS_EXPORT_NOT_ORDERABLE' => '0',
+        'GS_EXCLUDE_OOS_WITHOUT_DATE' => '0',
+        'GS_CARRIER_TRANSIT_TIMES' => '',
     ];
 
     /**
@@ -175,7 +181,7 @@ class GShoppingFlux extends Module
     const VALID_SHIPPING_MODES = ['none', 'fixed', 'full'];
     const VALID_MPN_TYPES = ['reference', 'supplier_reference', 'mpn'];
     /** <g:availability> sent for an out-of-stock product that can still be ordered */
-    const VALID_OOS_AVAILABILITY = ['preorder', 'backorder'];
+    const VALID_OOS_AVAILABILITY = ['preorder', 'backorder', 'auto'];
     const VALID_SIZE_SYSTEMS = ['', 'AU', 'BR', 'CN', 'DE', 'EU', 'FR', 'IT', 'JP', 'MEX', 'UK', 'US'];
     const VALID_SIZE_TYPES = ['', 'regular', 'petite', 'maternity', 'big', 'tall', 'plus'];
     const VALID_EXCLUDED_DESTINATIONS = ['Shopping_ads', 'Buy_on_Google_listings', 'Display_ads', 'Local_inventory_ads', 'Free_listings', 'Free_local_listings', 'YouTube_Shopping'];
@@ -252,6 +258,12 @@ class GShoppingFlux extends Module
     private $carriersByZoneCache = [];
 
     /**
+     * Per-generateFile()-run cache of Carrier objects keyed by id_carrier
+     * (null for a carrier that couldn't be loaded), for the "full" shipping mode.
+     */
+    private $carriersCache = [];
+
+    /**
      * Per-generateFile()-run cache of default category names keyed by
      * id_category, used by the "default category" custom label source.
      */
@@ -271,7 +283,7 @@ class GShoppingFlux extends Module
     {
         $this->name = 'gshoppingflux';
         $this->tab = 'smart_shopping';
-        $this->version = '1.9.0';
+        $this->version = '1.10.0';
         $this->author = 'Dim00z';
         $this->bootstrap = true;
 

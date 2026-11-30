@@ -56,8 +56,6 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_b9f5c797ebbf55adccdd8539a65a0
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_076edb9adaedfeb95dc63ba2ea03ca5b'] = 'Si activé, un produit sera exporté pour chaque déclinaison. Les produits doivent avoir au moins un des attributs renseigné afin que les déclinaisons soient exportées.';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7d35b939de37772d4c539f2c95cbfb22'] = 'Exporter les produits sans code GTIN';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_4631829437f345cab2da5358ddab9758'] = 'Exporter les produits sans marque';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5289849ac5630fa867d94a3620c50f29'] = 'Définir le tag [identifier_exist] à FALSE';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_de4a309a0d33b4c4525a797178fc221c'] = 'Exporter les produits non-disponibles (produits hors-stock)';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_aea85c68958897b16f69a15fb4efeee1'] = 'Exporter les quantités des produits';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_f041d2b1675750922a609743c2091963'] = 'Exporter l\'indication \"En solde\"';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c2f295eb49abe9471f1d1fde92a63c44'] = 'Générer les fichiers à la racine du site';
@@ -166,7 +164,6 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_25a88459cdf77ba61b80ecc0b96f4
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_78c13fd11da8afedfa6b076faa147379'] = 'Exporter les dimensions d\'expédition des produits';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_0b24c1cd3f4dbb4207dfbe04236f4709'] = 'Autoriser l\'export des dimensions de chaque produit, si elles sont renseignées dans la fiche produit';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7624d885926a49bf19814131cca22148'] = 'Autoriser l\'export des produits n\'ayant pas de marque (fabricant)';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_ccee9fce966efd47dafc4bac5763e898'] = 'Si votre produit est neuf (renseigné via l\'attribut condition) et qu\'il n\'a ni GTIN et marque, ni MPN et marque.';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5a3fa5bb3a456f9388c96b09c3ca8386'] = 'identifier_exists : définition';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_b6ead7daa97474b0015b0aea49667243'] = 'préfixe du nom de fichier généré';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_64c7e9e2c32f46828eecd8efb0e27e1a'] = 'Permet de préfixer le nom du fichier du flux. Rend un peu plus difficile la devinette du nom de vos fichiers de flux par des tiers';
@@ -189,7 +186,7 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_e4396a4f08207e3a617ef0ffa7c12
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c484780a86267821115550feaea51cb3'] = 'Disponibilité envoyée pour les produits en rupture de stock mais toujours commandables. Google attend « backorder » pour les produits en cours de réapprovisionnement et « preorder » pour les produits pas encore sortis.';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_d8a2374af4aa33fac114a587ff049c23'] = 'Marque (fabricant)';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c100016a739b7660540fa9f0b5ad744d'] = 'Jours ouvrés entre la commande et l\'expédition, exportés dans <g:min_handling_time>. Laisser vide pour ne pas l\'utiliser.';
-$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_52c123ba5335aa723310d4fa3a2772d0'] = 'Produits de la catégorie en cours de réapprovisionnement';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_a090a816cfbed6c8e67a0015b1dc38e3'] = 'Produits de la catégorie en cours de réapprovisionnement';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_609869484905c1c7e2f449dad93401a7'] = 'Étiquette personnalisée %d';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_a17f5bc22553d897f6363867c0165256'] = 'Catégorie par défaut';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_60c19a0697e65683055cf137051b7feb'] = 'Caractéristique : numéro d\'enregistrement EPREL';
@@ -249,3 +246,16 @@ $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_ec136b444eede3bc85639fac0dd06
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_8be951da290dcf198a8716d3e3d69b63'] = 'Utiliser l\'ISBN comme GTIN';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2d3a07311a98e4fd5bcc320631e46ad9'] = 'Valeur exportée dans <g:custom_label_N>, pour organiser les enchères et les rapports de vos campagnes Shopping (100 caractères max).';
 $_MODULE['<{gshoppingflux}prestashop>gshoppingflux_44fdec47036f482b68b748f9d786801b'] = 'jours';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_7f79fc19c81cc7888bf51e625d5e19ff'] = 'Mettre la balise <identifier_exists> à "no"';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2ac6b341f51d7957f217ff9b28dd9787'] = 'Exporte <g:identifier_exists>no</g:identifier_exists> pour les produits qui n\'ont ni GTIN, ni marque accompagnée d\'un MPN.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_b230e52fdbc722862e2a357c27e67ed5'] = 'Exporter les produits en rupture de stock';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_c4dcb777a2aaf1bc95a7ecc9282fda24'] = 'Autorise l\'export des produits sans stock (y compris ceux qui peuvent encore être commandés, exportés en preorder/backorder).';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_a1c39ba0b85886b8159cc8864c804937'] = 'Exporter les produits non disponibles à la commande';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5edfb76069514917ccb101fc80163cc0'] = 'Autorise l\'export des produits dont l\'option "Disponible à la commande" est désactivée, quel que soit leur stock. Ils sont exportés en rupture de stock (out of stock).';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_2f971b40d653fdc222a3ab9f3d8bce2d'] = 'Exclure les produits en preorder/backorder sans date de disponibilité';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_aa23b6731af91d01e579912ed4f6eae1'] = 'Les produits en rupture de stock mais encore commandables sont retirés du flux tant qu\'ils n\'ont pas de "Date de disponibilité" future, Google en exigeant une pour preorder et backorder. Leur paramétrage PrestaShop n\'est pas modifié : ils reviennent dans le flux dès qu\'ils sont en stock ou reçoivent une date.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_8893190fcd82acc46b9af293a0a047a9'] = 'Automatique : preorder avec une date de disponibilité future, backorder sinon';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_dd8f89c2d3cb5b1940152a13a5132688'] = 'Délais de transit des transporteurs';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_72d7c10e96dbde0c2b274e2066fb6c58'] = 'Utilisé par "Générer les frais de port dans plusieurs pays" : le délai de transit du transporteur retenu pour chaque pays est exporté dans <g:min_transit_time>/<g:max_transit_time> de son <g:shipping>. Jours ouvrés, sous la forme "min-max" (ex. 1-3) ou d\'un nombre unique. Laisser vide pour ne pas l\'utiliser.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5eefbe3581574e537448c00d0d488a38'] = 'Exporté dans <g:return_policy_label> pour les produits de cette catégorie et de ses sous-catégories, afin de correspondre à une politique de retour de votre compte Merchant Center. Prioritaire sur le "Libellé des conditions de retour" des attributs Google supplémentaires. Laisser vide pour hériter de la catégorie parente.';
+$_MODULE['<{gshoppingflux}prestashop>gshoppingflux_5de82f7c72ec2fafb66d51fd61344bc9'] = 'La catégorie racine "%1$s" force la disponibilité "%2$s", héritée par toutes les catégories sans valeur propre : tous les produits sont exportés en "%2$s", quel que soit leur stock. Modifiez cette catégorie dans la liste ci-dessous et videz sa "Disponibilité des produits" pour exporter la disponibilité de chaque produit.';
