@@ -45,6 +45,17 @@ class AdditionalAttributesTest extends ModuleTestCase
         ], $properties));
     }
 
+    /**
+     * A date $days days from now (Y-m-d), within Google's one-year window
+     * for availability_date, and its expected <g:availability_date> value.
+     */
+    private function futureDate($days)
+    {
+        $date = date('Y-m-d', strtotime('+' . (int) $days . ' days'));
+
+        return [$date, date('Y-m-d\TH:iO', strtotime($date))];
+    }
+
     private function product(array $overrides = [])
     {
         return array_merge([
@@ -106,7 +117,7 @@ class AdditionalAttributesTest extends ModuleTestCase
         $p->orderableWhenOutOfStock = true;
 
         $xml = $this->callPrivate($module, 'buildAvailabilityXml', [
-            ['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => '2099-01-01'],
+            ['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => $this->futureDate(30)[0]],
             $p,
             true,
         ]);
@@ -137,10 +148,11 @@ class AdditionalAttributesTest extends ModuleTestCase
         $module = $this->makeFeedModule($this->moduleConf(['oos_availability' => 'backorder', 'availability_date' => 1, 'quantity' => 0]));
         $p = new Product();
         $p->orderableWhenOutOfStock = true;
-        $product = ['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => '2099-01-15'];
+        list($date, $google_date) = $this->futureDate(45);
+        $product = ['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => $date];
 
         $xml = $this->callPrivate($module, 'buildAvailabilityXml', [$product, $p, true]);
-        $this->assertSame('<g:availability>backorder</g:availability>' . "\n" . '<g:availability_date>2099-01-15T00:00+0100</g:availability_date>' . "\n", $xml);
+        $this->assertSame('<g:availability>backorder</g:availability>' . "\n" . '<g:availability_date>' . $google_date . '</g:availability_date>' . "\n", $xml);
 
         // The local inventory feed doesn't ask for the date
         $xml = $this->callPrivate($module, 'buildAvailabilityXml', [$product, $p]);
@@ -154,7 +166,7 @@ class AdditionalAttributesTest extends ModuleTestCase
         $p->orderableWhenOutOfStock = true;
 
         $past = $this->callPrivate($module, 'buildAvailabilityXml', [['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => '2001-01-01'], $p, true]);
-        $in_stock = $this->callPrivate($module, 'buildAvailabilityXml', [['category_default' => 3, 'quantity' => 2, 'available_for_order' => 1, 'available_date' => '2099-01-01'], $p, true]);
+        $in_stock = $this->callPrivate($module, 'buildAvailabilityXml', [['category_default' => 3, 'quantity' => 2, 'available_for_order' => 1, 'available_date' => $this->futureDate(30)[0]], $p, true]);
 
         $this->assertStringNotContainsString('availability_date', $past);
         $this->assertStringNotContainsString('availability_date', $in_stock);
@@ -167,10 +179,11 @@ class AdditionalAttributesTest extends ModuleTestCase
             ['categories_values' => [3 => ['gcat_avail' => 'backorder']]]
         );
 
-        $xml = $this->callPrivate($module, 'buildAvailabilityXml', [['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => '2099-03-01'], new Product(), true]);
+        list($date, $google_date) = $this->futureDate(60);
+        $xml = $this->callPrivate($module, 'buildAvailabilityXml', [['category_default' => 3, 'quantity' => 0, 'available_for_order' => 1, 'available_date' => $date], new Product(), true]);
 
         $this->assertStringContainsString('<g:availability>backorder</g:availability>', $xml);
-        $this->assertStringContainsString('<g:availability_date>2099-03-01T00:00+0100</g:availability_date>', $xml);
+        $this->assertStringContainsString('<g:availability_date>' . $google_date . '</g:availability_date>', $xml);
     }
 
     // ---- full attribute block -----------------------------------------

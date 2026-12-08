@@ -3,6 +3,7 @@
 namespace GShoppingFlux\Traits;
 
 use Carrier;
+use Category;
 use Configuration;
 use Country;
 use GShoppingFlux\ArrayHelper;
@@ -176,6 +177,9 @@ trait AdminOptionsTrait
         $updated &= Configuration::updateValue('GS_NO_BRAND', (int) (bool) Tools::getValue('no_brand'), false, (int) $shop_group_id, (int) $shop_id);
         $updated &= Configuration::updateValue('GS_ID_EXISTS_TAG', (int) (bool) Tools::getValue('id_exists_tag'), false, (int) $shop_group_id, (int) $shop_id);
         $updated &= Configuration::updateValue('GS_EXPORT_NAP', (int) (bool) Tools::getValue('export_nap'), false, (int) $shop_group_id, (int) $shop_id);
+        $updated &= Configuration::updateValue('GS_EXPORT_NOT_ORDERABLE', (int) (bool) Tools::getValue('export_not_orderable'), false, (int) $shop_group_id, (int) $shop_id);
+        $updated &= Configuration::updateValue('GS_EXCLUDE_OOS_WITHOUT_DATE', (int) (bool) Tools::getValue('exclude_oos_without_date'), false, (int) $shop_group_id, (int) $shop_id);
+        $updated &= Configuration::updateValue('GS_CARRIER_TRANSIT_TIMES', $this->formatTransitTimes($this->getSubmittedTransitTimes()), false, (int) $shop_group_id, (int) $shop_id);
         $updated &= Configuration::updateValue('GS_QUANTITY', (int) (bool) Tools::getValue('quantity'), false, (int) $shop_group_id, (int) $shop_id);
         $updated &= Configuration::updateValue('GS_FEATURED_PRODUCTS', (int) (bool) Tools::getValue('featured_products'), false, (int) $shop_group_id, (int) $shop_id);
         $updated &= Configuration::updateValue('GS_GEN_FILE_IN_ROOT', (int) (bool) Tools::getValue('gen_file_in_root'), false, (int) $shop_group_id, (int) $shop_id);
@@ -322,6 +326,92 @@ trait AdminOptionsTrait
     }
 
     /**
+     * Normalize a category return policy label: plain text, at most 50
+     * characters (Google's limit for <g:return_policy_label>), '' to inherit.
+     *
+     * @param mixed $label Submitted value
+     * @return string
+     */
+    private function sanitizeReturnPolicyLabel($label)
+    {
+        $label = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $label)));
+
+        return Tools::substr($label, 0, 50);
+    }
+
+    /**
+     * Transit times submitted in the main form, one "transit_time_<id_reference>"
+     * field per carrier.
+     *
+     * @return array id_reference => [min, max]
+     */
+    private function getSubmittedTransitTimes()
+    {
+        $times = [];
+        foreach (Carrier::getCarriers($this->context->language->id, false, false, null, null, Carrier::ALL_CARRIERS) as $carrier) {
+            $id_reference = (int) $carrier['id_reference'];
+            $time = $this->sanitizeTransitTime(Tools::getValue('transit_time_' . $id_reference));
+            if ($time !== null) {
+                $times[$id_reference] = $time;
+            }
+        }
+
+        return $times;
+    }
+
+    /**
+     * Parse a transit time typed as "min-max" business days (e.g. "1-3"),
+     * or a single number for min = max.
+     *
+     * @param mixed $value
+     * @return array|null [min, max], null when empty or invalid
+     */
+    private function sanitizeTransitTime($value)
+    {
+        if (!preg_match('/^\s*(\d{1,3})\s*(?:-\s*(\d{1,3})\s*)?$/', (string) $value, $matches)) {
+            return null;
+        }
+        $min = (int) $matches[1];
+        $max = isset($matches[2]) && $matches[2] !== '' ? (int) $matches[2] : $min;
+
+        return $min <= $max ? [$min, $max] : [$max, $min];
+    }
+
+    /**
+     * Serialize transit times for GS_CARRIER_TRANSIT_TIMES: "ref:min-max;ref:min-max".
+     *
+     * @param array $times id_reference => [min, max]
+     * @return string
+     */
+    private function formatTransitTimes(array $times)
+    {
+        $parts = [];
+        foreach ($times as $id_reference => $time) {
+            $parts[] = (int) $id_reference . ':' . (int) $time[0] . '-' . (int) $time[1];
+        }
+
+        return implode(';', $parts);
+    }
+
+    /**
+     * Read GS_CARRIER_TRANSIT_TIMES back.
+     *
+     * @param string $value
+     * @return array id_reference => [min, max]
+     */
+    private function parseTransitTimes($value)
+    {
+        $times = [];
+        foreach (ArrayHelper::safeExplode((string) $value) as $part) {
+            if (preg_match('/^(\d+):(\d+)-(\d+)$/', trim($part), $matches) && (int) $matches[2] <= (int) $matches[3]) {
+                $times[(int) $matches[1]] = [(int) $matches[2], (int) $matches[3]];
+            }
+        }
+
+        return $times;
+    }
+
+    /**
      * Save local inventory options
      *
      * @param int $shop_id Shop ID
@@ -366,6 +456,7 @@ trait AdminOptionsTrait
         $material = ArrayHelper::safeImplode((array) Tools::getValue('material'));
         $pattern = ArrayHelper::safeImplode((array) Tools::getValue('pattern'));
         $size = ArrayHelper::safeImplode((array) Tools::getValue('size'));
+        $return_policy_label = $this->sanitizeReturnPolicyLabel(Tools::getValue('return_policy_label'));
 
         if (Tools::isSubmit('updatecateg')) {
             $gcateg = [];
@@ -373,7 +464,7 @@ trait AdminOptionsTrait
                 $gcateg[$lang['id_lang']] = Tools::getValue('gcategory_' . (int) $lang['id_lang']);
             }
 
-            GCategories::update($id_gcategory, $gcateg, $export, $condition, $availability, $gender, $age_group, $color, $material, $pattern, $size, $shop_id);
+            GCategories::update($id_gcategory, $gcateg, $export, $condition, $availability, $gender, $age_group, $color, $material, $pattern, $size, $shop_id, $return_policy_label);
             $this->confirm = $this->l('Google category has been updated.');
         }
 
@@ -435,6 +526,7 @@ trait AdminOptionsTrait
             $this->_html .= $this->renderLangForm();
             $this->_html .= $this->renderLangList();
         } else {
+            $this->_html .= $this->getRootAvailabilityWarningHtml((int) $shop_id);
             $this->_html .= $this->renderForm();
             $this->_html .= $this->renderLocalInventoryForm();
             $this->_html .= $this->renderReviewsForm();
@@ -456,6 +548,35 @@ trait AdminOptionsTrait
     private function getWarningMultishopHtml()
     {
         return '<p class="alert alert-warning">' . $this->l('You cannot manage Google categories from a "All Shops" or a "Group Shop" context, select directly the shop you want to edit') . '</p>';
+    }
+
+    /**
+     * Warn when the shop's root category forces a Google availability:
+     * every category inherits it, so products are never exported with the
+     * availability computed from their stock. Versions before 1.10.0 set
+     * "in stock" there on install.
+     *
+     * @param int $shop_id
+     * @return string HTML warning message, or '' when there is no override
+     */
+    private function getRootAvailabilityWarningHtml($shop_id)
+    {
+        $root = Category::getRootCategory((int) $this->context->language->id, new Shop((int) $shop_id));
+        $availability = '';
+        foreach ((array) GCategories::get((int) $root->id, (int) $this->context->language->id, (int) $shop_id) as $mapping) {
+            if (!empty($mapping['availability']) && (int) $mapping['id_shop'] === (int) $shop_id) {
+                $availability = $mapping['availability'];
+            }
+        }
+        if ($availability === '') {
+            return '';
+        }
+
+        return '<p class="alert alert-warning">' . sprintf(
+            $this->l('The root category "%1$s" forces the "%2$s" availability, inherited by every category without its own value: all the products are exported as "%2$s", whatever their stock. Edit this category in the list below and empty its "Products\' availability" to export the availability of each product.'),
+            Tools::safeOutput($root->name),
+            Tools::safeOutput($availability)
+        ) . '</p>';
     }
 
     /**
@@ -888,11 +1009,21 @@ trait AdminOptionsTrait
                     // Identifier exists tag toggle
                     $this->boolSwitchField(
                         'id_exists_tag',
-                        $this->l('Set <identifier_exists> tag to FALSE'),
-                        $this->l('If your product is new (which you submit through the condition attribute) and it doesn’t have a gtin and brand or mpn and brand.') . ' <a href="https://support.google.com/merchants/answer/6324478?hl=en" target="_blank">' . $this->l('identifier_exists: Definition') . '</a>'
+                        $this->l('Set <identifier_exists> tag to "no"'),
+                        $this->l('Exports <g:identifier_exists>no</g:identifier_exists> for products that have neither a GTIN nor a brand along with an MPN.') . ' <a href="https://support.google.com/merchants/answer/6324478?hl=en" target="_blank">' . $this->l('identifier_exists: Definition') . '</a>'
                     ),
                     // Non-available products export toggle
-                    $this->boolSwitchField('export_nap', $this->l('Export non-available products')),
+                    $this->boolSwitchField(
+                        'export_nap',
+                        $this->l('Export out of stock products'),
+                        $this->l('Allow export of products with no stock left (including the ones that can still be ordered, exported as preorder/backorder).')
+                    ),
+                    // Not orderable products export toggle
+                    $this->boolSwitchField(
+                        'export_not_orderable',
+                        $this->l('Export products not available for order'),
+                        $this->l('Allow export of products whose "Available for order" option is disabled, whatever their stock. They are exported as out of stock.')
+                    ),
                     // Quantity export toggle
                     $this->boolSwitchField('quantity', $this->l('Export product quantity')),
                     // On sale indicator export toggle
@@ -930,9 +1061,52 @@ trait AdminOptionsTrait
             ],
         ];
 
-        // Both panels are rendered inside the same <form>, so the second one
-        // is posted (and saved by saveFluxOptions()) along with the first.
-        return $helper->generateForm([$fields_form, $this->getAdditionalAttributesFieldsForm($features)]);
+        // Every panel is rendered inside the same <form>, so the other ones
+        // are posted (and saved by saveFluxOptions()) along with the first.
+        $transit_form = $this->getTransitTimesFieldsForm();
+        foreach ($transit_form['form']['input'] as $input) {
+            if (!isset($helper->tpl_vars['fields_value'][$input['name']])) {
+                $helper->tpl_vars['fields_value'][$input['name']] = '';
+            }
+        }
+
+        return $helper->generateForm([$fields_form, $this->getAdditionalAttributesFieldsForm($features), $transit_form]);
+    }
+
+    /**
+     * Build the "Carriers transit times" panel of the main form: one field
+     * per carrier, keyed by its id_reference so it survives carrier edits
+     * (PrestaShop creates a new id_carrier each time a carrier is saved).
+     *
+     * @return array
+     */
+    private function getTransitTimesFieldsForm()
+    {
+        $inputs = [];
+        foreach (Carrier::getCarriers($this->context->language->id, false, false, null, null, Carrier::ALL_CARRIERS) as $carrier) {
+            $inputs[] = [
+                'type' => 'text',
+                'label' => $carrier['name'],
+                'name' => 'transit_time_' . (int) $carrier['id_reference'],
+                'class' => 'fixed-width-sm',
+                'suffix' => $this->l('days'),
+            ];
+        }
+
+        return [
+            'form' => [
+                'legend' => [
+                    'title' => $this->l('Carriers transit times'),
+                    'icon' => 'icon-truck',
+                ],
+                'description' => $this->l('Used by "Generate shipping costs in several countries": the transit time of the carrier selected for each country is exported as <g:min_transit_time>/<g:max_transit_time> in its <g:shipping>. Business days, as "min-max" (e.g. 1-3) or a single number. Leave empty for no use.'),
+                'input' => $inputs,
+                'submit' => [
+                    'name' => 'submitFluxOptions',
+                    'title' => $this->l('Save & Export'),
+                ],
+            ],
+        ];
     }
 
     /**
@@ -1015,11 +1189,17 @@ trait AdminOptionsTrait
                     'query' => [
                         ['id' => 'preorder', 'name' => 'preorder'],
                         ['id' => 'backorder', 'name' => 'backorder'],
+                        ['id' => 'auto', 'name' => $this->l('Automatic: preorder with a future availability date, backorder otherwise')],
                     ],
                     'id' => 'id',
                     'name' => 'name',
                 ],
             ],
+            $this->boolSwitchField(
+                'exclude_oos_without_date',
+                $this->l('Exclude preorder/backorder products without availability date'),
+                $this->l('Products that are out of stock but can still be ordered are left out of the feed while they have no future "Availability date", since Google requires one for preorder and backorder. Their PrestaShop settings are not changed: they come back in the feed as soon as they are in stock or get a date.')
+            ),
             $this->boolSwitchField(
                 'availability_date',
                 $this->l('Export availability date'),
@@ -1367,6 +1547,19 @@ trait AdminOptionsTrait
             $additional['custom_label_' . $i] = (string) $this->getConfigOrDefault('GS_CUSTOM_LABEL_' . $i, $shop_group_id, $shop_id);
         }
         $additional['excluded_destinations[]'] = ArrayHelper::safeExplode((string) $this->getConfigOrDefault('GS_EXCLUDED_DESTINATIONS', $shop_group_id, $shop_id));
+
+        // 1.10.0 settings. "Export products not available for order" used to
+        // be part of "Export out of stock products" (GS_EXPORT_NAP): a shop
+        // upgraded without the new key keeps that behavior.
+        $export_not_orderable = Configuration::get('GS_EXPORT_NOT_ORDERABLE', 0, $shop_group_id, $shop_id);
+        $additional['export_not_orderable'] = ($export_not_orderable === false || $export_not_orderable === null || $export_not_orderable === '')
+            ? (int) $export_nap
+            : (int) (bool) $export_not_orderable;
+        $additional['exclude_oos_without_date'] = (int) (bool) $this->getConfigOrDefault('GS_EXCLUDE_OOS_WITHOUT_DATE', $shop_group_id, $shop_id);
+        $additional['carrier_transit_times'] = $this->parseTransitTimes((string) $this->getConfigOrDefault('GS_CARRIER_TRANSIT_TIMES', $shop_group_id, $shop_id));
+        foreach ($additional['carrier_transit_times'] as $id_reference => $time) {
+            $additional['transit_time_' . $id_reference] = $time[0] === $time[1] ? (string) $time[0] : $time[0] . '-' . $time[1];
+        }
 
         // Return formatted array for form display
         return [
